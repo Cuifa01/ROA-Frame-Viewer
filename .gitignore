@@ -1,0 +1,22 @@
+# Node / Frontend build
+node_modules/
+dist/
+.vite/
+*.local
+
+# Python & legacy prototype generated caches
+__pycache__/
+*.pyc
+legacy_prototype/_atlas_cache/
+legacy_prototype/catalog_data.js
+
+# Local testing / third-party Workshop mods (never commit)
+local_mods/
+fixtures_private/
+*.zip
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

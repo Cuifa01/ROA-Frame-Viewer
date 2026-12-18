@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ROA 招式帧数据 & 判定框查看器 (Canvas 样板)</title>
+<style>
+  :root {
+    --bg: #121218;
+    --panel: #1a1b24;
+    --panel2: #222431;
+    --border: #313447;
+    --text: #e8e9f0;
+    --muted: #9398b0;
+    --accent: #e5484d;
+    --accent2: #f5a524;
+    --blue: #3b82f6;
+    --green: #22c55e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    font-size: 13px;
+  }
+  header {
+    height: 44px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .brand { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .brand span.tag {
+    font-size: 11px; padding: 2px 6px; border-radius: 4px;
+    background: rgba(229,72,77,0.18); color: #ff7b7f; border: 1px solid rgba(229,72,77,0.4);
+  }
+  .top-actions { display: flex; align-items: center; gap: 10px; }
+  button, select {
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  button:hover { border-color: #5b6285; background: #2a2d3d; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { background: #f0575c; }
+  button.active { background: #313b5c; border-color: var(--blue); color: #fff; }
+
+  .workspace {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 245px 1fr 330px;
+    min-height: 0;
+  }
+  /* Left Sidebar */
+  .sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .sidebar-head {
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sidebar-head label { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .sidebar-head select, .sidebar-head input {
+    width: 100%;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .move-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px;
+  }
+  .cat-title {
+    font-size: 11px;
+    color: var(--muted);
+    padding: 8px 6px 4px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+  }
+  .move-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    margin-bottom: 2px;
+    border: 1px solid transparent;
+  }
+  .move-item:hover { background: var(--panel2); }
+  .move-item.selected {
+    background: rgba(229,72,77,0.16);
+    border-color: rgba(229,72,77,0.55);
+    color: #fff;
+  }
+  .move-meta { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .move-item.selected .move-meta { color: #ffb3b6; }
+
+  /* Center Canvas Area */
+  .stage-col {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+    background: #0d0e13;
+  }
+  .toolbar {
+    padding: 7px 12px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .chk { display: flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; color: #cfd3e6; }
+  .chk input { accent-color: var(--accent); cursor: pointer; }
+  .sep { width: 1px; height: 18px; background: var(--border); }
+
+  .canvas-wrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    min-height: 0;
+  }
+  canvas#stage {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+  }
+  canvas#stage:active { cursor: grabbing; }
+  .hud-overlay {
+    position: absolute;
+    left: 12px;
+    top: 10px;
+    background: rgba(18,18,24,0.84);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+    pointer-events: none;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+  .cursor-readout {
+    position: absolute;
+    right: 12px;
+    bottom: 10px;
+    background: rgba(18,18,24,0.84);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 4px 8px;
+    font-size: 11px;
+    color: #cbd1e8;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Timeline Footer */
+  .timeline-bar {
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    padding: 8px 12px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .frame-slider {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+    height: 6px;
+  }
+  .controls-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .frame-counter {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    min-width: 110px;
+    color: #fff;
+  }
+  .legend {
+    margin-left: auto;
+    display: flex;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+
+  .frame-strip {
+    display: flex;
+    gap: 2px;
+    height: 28px;
+    align-items: stretch;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .f-cell {
+    flex: 1 0 12px;
+    min-width: 10px;
+    max-width: 26px;
+    border-radius: 3px;
+    cursor: pointer;
+    position: relative;
+    border: 1px solid rgba(255,255,255,0.08);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    color: rgba(255,255,255,0.65);
+    user-select: none;
+  }
+  .f-cell.startup { background: #26437a; }
+  .f-cell.active  { background: #c53030; color: #fff; font-weight: 700; }
+  .f-cell.charge  { background: #9c6b16; color: #fff; }
+  .f-cell.recovery { background: #2c3040; }
+  .f-cell.current {
+    outline: 2px solid #ffffff;
+    outline-offset: -1px;
+    z-index: 2;
+    filter: brightness(1.25);
+  }
+
+  /* Right Info Panel */
+  .info-panel {
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .card {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 10px;
+  }
+  .card h3 {
+    font-size: 12px;
+    color: #c7cce2;
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+  .stat-box {
+    background: rgba(15,16,22,0.55);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 5px;
+    padding: 6px 8px;
+  }
+  .stat-box .k { font-size: 11px; color: var(--muted); }
+  .stat-box .v { font-size: 14px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .v.red { color: #ff7377; }
+  .v.amber { color: #fbbf24; }
+  .v.blue { color: #60a5fa; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  th, td {
+    text-align: left;
+    padding: 4px 5px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  th { color: var(--muted); font-weight: 600; }
+  tr.hl { background: rgba(229,72,77,0.22); color: #fff; }
+  tr.hl-win { background: rgba(59,130,246,0.22); color: #fff; }
+  .warn-banner {
+    font-size: 11.5px;
+    padding: 7px 9px;
+    border-radius: 5px;
+    background: rgba(245,165,36,0.12);
+    border: 1px solid rgba(245,165,36,0.38);
+    color: #fcd34d;
+    line-height: 1.45;
+  }
+  .hb-pill {
+    display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px;
+  }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>ROA 招式帧数据 & 判定框查看器</span>
+      <span class="tag">HTML5 Canvas 样板</span>
+    </div>
+    <div class="top-actions">
+      <span id="statusText" style="color:var(--muted);font-size:12px;">加载中...</span>
+      <button id="btnReload" title="重新扫描目标角色目录">刷新素材</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <label for="charSelect">选择角色 / 素材库</label>
+        <select id="charSelect"></select>
+        <input id="moveSearch" type="text" placeholder="搜索招式名 (如 ftilt / dattack)..." />
+      </div>
+      <div class="move-list" id="moveList"></div>
+    </aside>
+
+    <!-- Center Canvas -->
+    <main class="stage-col">
+      <div class="toolbar">
+        <label class="chk"><input type="checkbox" id="chkSprite" checked /> 人物精灵</label>
+        <label class="chk"><input type="checkbox" id="chkHitbox" checked /> 攻击判定 (Hitbox)</label>
+        <label class="chk"><input type="checkbox" id="chkHurtbox" checked /> 受击框 (Hurtbox)</label>
+        <label class="chk"><input type="checkbox" id="chkAngle" checked /> 击飞方向</label>
+        <label class="chk"><input type="checkbox" id="chkGrid" checked /> 像素标尺网格</label>
+        <label class="chk"><input type="checkbox" id="chkSimMove" /> 模拟窗口位移</label>
+        <label class="chk"><input type="checkbox" id="chkFlip" /> 水平翻转</label>
+        <div class="sep"></div>
+        <span style="color:var(--muted);">缩放:</span>
+        <select id="zoomSelect">
+          <option value="1.5">1.5x</option>
+          <option value="2">2x</option>
+          <option value="2.5" selected>2.5x</option>
+          <option value="3">3x</option>
+          <option value="4">4x</option>
+          <option value="5">5x</option>
+        </select>
+        <button id="btnResetView">居中重置</button>
+      </div>
+
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="stage"></canvas>
+        <div class="hud-overlay" id="hudOverlay"></div>
+        <div class="cursor-readout" id="cursorReadout">鼠标坐标: X 0, Y 0 px (滚轮缩放 / 拖拽平移)</div>
+      </div>
+
+      <div class="timeline-bar">
+        <div class="controls-row">
+          <button id="btnPlay" class="primary">暂停 (Space)</button>
+          <button id="btnPrev">◀ 上一帧 (←)</button>
+          <button id="btnNext">下一帧 (→) ▶</button>
+          <select id="speedSelect">
+            <option value="0.1">0.1x (极慢)</option>
+            <option value="0.25" selected>0.25x (推荐看帧)</option>
+            <option value="0.5">0.5x</option>
+            <option value="1">1x (60 FPS 原速)</option>
+          </select>
+          <span class="frame-counter" id="frameCounter">Frame 1 / 1</span>
+          <div class="legend">
+            <span><i class="dot" style="background:#26437a"></i>前摇</span>
+            <span><i class="dot" style="background:#9c6b16"></i>蓄力</span>
+            <span><i class="dot" style="background:#c53030"></i>判定生效</span>
+            <span><i class="dot" style="background:#2c3040"></i>收招</span>
+          </div>
+        </div>
+        <input type="range" id="frameSlider" class="frame-slider" min="0" max="0" value="0" />
+        <div class="frame-strip" id="frameStrip"></div>
+      </div>
+    </main>
+
+    <!-- Right Info Panel -->
+    <aside class="info-panel" id="infoPanel"></aside>
+  </div>
+
+<script src="catalog_data.js"></script>
+<script>
+const IS_FILE_MODE = window.location.protocol === "file:";
+function imgUrl(info) {
+  if (!info) return null;
+  return IS_FILE_MODE ? info.static_path : info.http_path;
+}
+
+const HITBOX_COLORS = [
+  { fill: "rgba(239, 68, 68, 0.34)",  stroke: "#ff4d57" },
+  { fill: "rgba(245, 158, 11, 0.34)", stroke: "#fbbf24" },
+  { fill: "rgba(56, 189, 248, 0.34)", stroke: "#38bdf8" },
+  { fill: "rgba(192, 132, 252, 0.34)",stroke: "#c084fc" },
+  { fill: "rgba(52, 211, 153, 0.34)", stroke: "#34d399" },
+];
+
+const state = {
+  catalog: null,
+  mod: null,
+  move: null,
+  frame: 0,
+  playing: true,
+  speed: 0.25,
+  zoom: 2.5,
+  panX: 0,
+  panY: 45,
+  dragging: false,
+  dragStartX: 0,
+  dragStartY: 0,
+  imgCache: new Map(),
+  lastTick: performance.now(),
+  accumMs: 0,
+};
+
+const els = {
+  charSelect: document.getElementById("charSelect"),
+  moveSearch: document.getElementById("moveSearch"),
+  moveList: document.getElementById("moveList"),
+  canvas: document.getElementById("stage"),
+  canvasWrap: document.getElementById("canvasWrap"),
+  hudOverlay: document.getElementById("hudOverlay"),
+  cursorReadout: document.getElementById("cursorReadout"),
+  frameCounter: document.getElementById("frameCounter"),
+  frameSlider: document.getElementById("frameSlider"),
+  frameStrip: document.getElementById("frameStrip"),
+  infoPanel: document.getElementById("infoPanel"),
+  statusText: document.getElementById("statusText"),
+  btnPlay: document.getElementById("btnPlay"),
+  btnPrev: document.getElementById("btnPrev"),
+  btnNext: document.getElementById("btnNext"),
+  btnReload: document.getElementById("btnReload"),
+  btnResetView: document.getElementById("btnResetView"),
+  speedSelect: document.getElementById("speedSelect"),
+  zoomSelect: document.getElementById("zoomSelect"),
+  chkSprite: document.getElementById("chkSprite"),
+  chkHitbox: document.getElementById("chkHitbox"),
+  chkHurtbox: document.getElementById("chkHurtbox"),
+  chkAngle: document.getElementById("chkAngle"),
+  chkGrid: document.getElementById("chkGrid"),
+  chkSimMove: document.getElementById("chkSimMove"),
+  chkFlip: document.getElementById("chkFlip"),
+};
+const ctx = els.canvas.getContext("2d");
+
+function loadImg(url) {
+  if (!url) return null;
+  if (state.imgCache.has(url)) return state.imgCache.get(url);
+  const im = new Image();
+  im.src = url;
+  im.onload = () => render();
+  state.imgCache.set(url, im);
+  return im;
+}
+
+async function fetchCatalog(reload = false) {
+  if (IS_FILE_MODE) {
+    if (reload) {
+      alert("离线纯静态模式：如果你刚刚修改或新增了角色素材，请运行 start_viewer.bat（或 python parser.py --dir <你的角色目录>）重建 catalog_data.js，然后按 F5 刷新本页即可。");
+      return;
+    }
+    if (window.ROA_CATALOG) {
+      state.catalog = window.ROA_CATALOG;
+      populateCharSelect();
+      els.statusText.textContent = `纯离线模式 · 已加载 ${state.catalog.mods.length} 个角色素材库（无需后台进程）`;
+    } else {
+      els.statusText.textContent = "未找到 catalog_data.js，请先双击 start_viewer.bat 生成索引";
+    }
+    return;
+  }
+  els.statusText.textContent = "正在解析角色脚本与精灵...";
+  const res = await fetch("/api/catalog" + (reload ? "?reload=1" : ""));
+  state.catalog = await res.json();
+  populateCharSelect();
+  els.statusText.textContent = `已加载 ${state.catalog.mods.length} 个角色素材库`;
+}
+
+function populateCharSelect() {
+  const prevModId = state.mod ? state.mod.id : null;
+  els.charSelect.innerHTML = "";
+  for (const m of state.catalog.mods) {
+    const opt = document.createElement("option");
+    opt.value = m.id;
+    const tag = m.type === "roa" ? (m.small_sprites ? "1x→2x" : "1x") : "序列帧";
+    opt.textContent = `${m.name} [${tag} · ${m.move_count}招]`;
+    els.charSelect.appendChild(opt);
+  }
+  const target = state.catalog.mods.find(m => m.id === prevModId) || state.catalog.mods[0];
+  if (target) {
+    els.charSelect.value = target.id;
+    selectMod(target.id);
+  }
+}
+
+function selectMod(modId) {
+  state.mod = state.catalog.mods.find(m => m.id === modId) || null;
+  renderMoveList();
+  if (state.mod && state.mod.moves.length > 0) {
+    const preferred = state.mod.moves.find(mv => mv.id === "ftilt") ||
+                      state.mod.moves.find(mv => mv.id === "dattack") ||
+                      state.mod.moves[0];
+    selectMove(preferred.id);
+  }
+}
+
+function renderMoveList() {
+  els.moveList.innerHTML = "";
+  if (!state.mod) return;
+  const kw = els.moveSearch.value.trim().toLowerCase();
+  const grouped = new Map();
+  for (const mv of state.mod.moves) {
+    if (kw && !mv.name.toLowerCase().includes(kw) && !mv.id.toLowerCase().includes(kw)) continue;
+    if (!grouped.has(mv.category)) grouped.set(mv.category, []);
+    grouped.get(mv.category).push(mv);
+  }
+  for (const [cat, list] of grouped.entries()) {
+    const h = document.createElement("div");
+    h.className = "cat-title";
+    h.textContent = `${cat} (${list.length})`;
+    els.moveList.appendChild(h);
+    for (const mv of list) {
+      const div = document.createElement("div");
+      div.className = "move-item" + (state.move && state.move.id === mv.id ? " selected" : "");
+      div.dataset.id = mv.id;
+      const rightTxt = mv.max_x_reach !== null
+        ? `${mv.total_frames}f · ${mv.max_x_reach}px`
+        : `${mv.total_frames}f`;
+      div.innerHTML = `<span>${mv.name}</span><span class="move-meta">${rightTxt}</span>`;
+      div.onclick = () => selectMove(mv.id);
+      els.moveList.appendChild(div);
+    }
+  }
+}
+
+function selectMove(moveId) {
+  if (!state.mod) return;
+  state.move = state.mod.moves.find(m => m.id === moveId) || null;
+  state.frame = 0;
+  state.accumMs = 0;
+  // Highlight in sidebar
+  for (const el of els.moveList.querySelectorAll(".move-item")) {
+    el.classList.toggle("selected", el.dataset.id === moveId);
+  }
+  // Preload sprite images
+  if (state.move) {
+    if (state.move.sprite) loadImg(imgUrl(state.move.sprite));
+    if (state.move.hurtbox_sprite) loadImg(imgUrl(state.move.hurtbox_sprite));
+    if (state.move.sequence_frames) {
+      for (const sf of state.move.sequence_frames) {
+        loadImg(imgUrl(sf));
+      }
+    }
+  }
+  buildTimelineStrip();
+  renderInfoPanel();
+  render();
+}
+
+function getWindowAtFrame(move, f) {
+  if (!move || !move.windows.length) return null;
+  for (const w of move.windows) {
+    if (f >= w.start_frame && f <= w.end_frame) return w;
+  }
+  return move.windows[move.windows.length - 1];
+}
+
+function getActiveHitboxes(move, f) {
+  if (!move || !move.hitboxes) return [];
+  return move.hitboxes.filter(h => !h.dynamic_only && h.start_frame !== null && f >= h.start_frame && f <= h.end_frame);
+}
+
+function getSpriteFrameIndex(move, f) {
+  const w = getWindowAtFrame(move, f);
+  if (!w) return 0;
+  const local = Math.max(0, f - w.start_frame);
+  const ratio = w.length > 0 ? local / w.length : 0;
+  const idx = w.anim_start + Math.min(w.anim_frames - 1, Math.floor(ratio * w.anim_frames));
+  return Math.max(0, idx);
+}
+
+function getSimulatedOffset(move, f) {
+  if (!els.chkSimMove.checked || !move || !move.windows) return { dx: 0, dy: 0 };
+  let dx = 0, dy = 0, vx = 0;
+  for (let t = 0; t <= f; t++) {
+    const w = getWindowAtFrame(move, t);
+    if (!w) continue;
+    if (w.hspeed_type === 1) {
+      vx = w.hspeed;
+    } else if (w.hspeed_type === 2) {
+      if (t === w.start_frame) vx = w.hspeed;
+      else vx *= 0.9;
+    } else {
+      if (w.hspeed !== 0) vx = w.hspeed;
+      else vx *= 0.85;
+    }
+    dx += vx;
+    dy += w.vspeed;
+  }
+  return { dx, dy };
+}
+
+function buildTimelineStrip() {
+  els.frameStrip.innerHTML = "";
+  const mv = state.move;
+  if (!mv || mv.total_frames <= 0) {
+    els.frameSlider.max = 0;
+    els.frameSlider.value = 0;
+    return;
+  }
+  els.frameSlider.max = Math.max(0, mv.total_frames - 1);
+  els.frameSlider.value = state.frame;
+  const firstActive = mv.startup !== null ? mv.startup - 1 : Infinity;
+  for (let f = 0; f < mv.total_frames; f++) {
+    const cell = document.createElement("div");
+    cell.className = "f-cell";
+    const w = getWindowAtFrame(mv, f);
+    const active = getActiveHitboxes(mv, f).length > 0;
+    if (active) cell.classList.add("active");
+    else if (w && mv.charge_window === w.index) cell.classList.add("charge");
+    else if (f < firstActive && firstActive !== Infinity) cell.classList.add("startup");
+    else cell.classList.add("recovery");
+    if (f === state.frame) cell.classList.add("current");
+    if ((f + 1) % 5 === 0 || f === 0) cell.textContent = String(f + 1);
+    cell.title = `Frame ${f + 1}${w ? " · Window " + w.index : ""}`;
+    cell.onclick = () => {
+      state.frame = f;
+      state.playing = false;
+      updatePlayButton();
+      updateFrameHighlight();
+      render();
+    };
+    els.frameStrip.appendChild(cell);
+  }
+}
+
+function updateFrameHighlight() {
+  const cells = els.frameStrip.children;
+  for (let i = 0; i < cells.length; i++) {
+    cells[i].classList.toggle("current", i === state.frame);
+  }
+  if (cells[state.frame]) {
+    cells[state.frame].scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  const mv = state.move;
+  if (!mv) return;
+  els.frameSlider.value = state.frame;
+  els.frameCounter.textContent = `Frame ${state.frame + 1} / ${Math.max(1, mv.total_frames)}`;
+  // Highlight active window & hitbox rows in right panel
+  const curW = getWindowAtFrame(mv, state.frame);
+  for (const tr of els.infoPanel.querySelectorAll("tr[data-win]")) {
+    tr.classList.toggle("hl-win", curW && Number(tr.dataset.win) === curW.index);
+  }
+  const activeSet = new Set(getActiveHitboxes(mv, state.frame).map(h => h.index));
+  for (const tr of els.infoPanel.querySelectorAll("tr[data-hb]")) {
+    tr.classList.toggle("hl", activeSet.has(Number(tr.dataset.hb)));
+  }
+}
+
+function renderInfoPanel() {
+  const mv = state.move;
+  const mod = state.mod;
+  if (!mv || !mod) { els.infoPanel.innerHTML = ""; return; }
+
+  const sec = (mv.total_frames / 60).toFixed(2);
+  let html = `
+    <div class="card">
+      <h3><span>${mv.name}</span><span style="color:var(--muted);font-weight:400;">${mv.atk_const}</span></h3>
+      <div class="stat-grid">
+        <div class="stat-box"><div class="k">总时长 (60fps)</div><div class="v">${mv.total_frames} 帧 (${sec}s)</div></div>
+        <div class="stat-box"><div class="k">首发判定 (Startup)</div><div class="v blue">${mv.startup ? "第 " + mv.startup + " 帧" : "无判定"}</div></div>
+        <div class="stat-box"><div class="k">最远前方触达 (+X)</div><div class="v red">${mv.max_x_reach !== null ? mv.max_x_reach + " px" : "-"}</div></div>
+        <div class="stat-box"><div class="k">最高上方触达 (-Y)</div><div class="v amber">${mv.max_up_reach !== null ? mv.max_up_reach + " px" : "-"}</div></div>
+        <div class="stat-box"><div class="k">后方/近身边界 (Min X)</div><div class="v">${mv.min_x_reach !== null ? mv.min_x_reach + " px" : "-"}</div></div>
+        <div class="stat-box"><div class="k">单框最高伤害</div><div class="v">${mv.max_damage ? mv.max_damage + "%" : "-"}</div></div>
+      </div>
+      <div style="margin-top:8px;font-size:11px;color:var(--muted);">
+        源码: <code>${mv.source_file}</code>
+        ${mv.sprite ? `<br/>精灵: <code>${mv.sprite.file}</code> (${mv.sprite.frame_w}×${mv.sprite.frame_h} × ${mv.sprite.frames}f, 渲染 ${mod.draw_scale}x)` : ""}
+      </div>
+    </div>
+  `;
+
+  if (mv.has_dynamic_logic) {
+    html += `<div class="warn-banner">注：该招在 <code>attack_update.gml</code> 中存在动态脚本（如额外位移、蓄力派生或条件生成 Hitbox），静态表仅展示基础定义。</div>`;
+  }
+
+  // Windows Table
+  if (mv.windows && mv.windows.length) {
+    html += `<div class="card"><h3>动作窗口明细 (Windows)</h3><table>
+      <thead><tr><th>窗</th><th>帧区间</th><th>时长</th><th>图帧</th><th>速度(H/V)</th></tr></thead><tbody>`;
+    for (const w of mv.windows) {
+      const spd = (w.hspeed || w.vspeed) ? `${w.hspeed}/${w.vspeed}` : "-";
+      const badge = mv.charge_window === w.index ? " ⚡蓄" : (w.has_whifflag ? " 挥空" : "");
+      html += `<tr data-win="${w.index}">
+        <td>W${w.index}${badge}</td>
+        <td>${w.start_frame + 1}–${w.end_frame + 1}</td>
+        <td>${w.length}f</td>
+        <td>${w.anim_start} (+${w.anim_frames})</td>
+        <td>${spd}</td>
+      </tr>`;
+    }
+    html += `</tbody></table></div>`;
+  }
+
+  // Hitboxes Table
+  if (mv.hitboxes && mv.hitboxes.length) {
+    html += `<div class="card"><h3>攻击判定框范围 (Hitboxes)</h3><table>
+      <thead><tr><th>判定</th><th>生效帧</th><th>X 范围(px)</th><th>Y 范围(px)</th><th>伤/角</th></tr></thead><tbody>`;
+    mv.hitboxes.forEach((h, i) => {
+      const col = HITBOX_COLORS[i % HITBOX_COLORS.length].stroke;
+      const fspan = h.dynamic_only ? "动态生成" : `${h.start_frame + 1}–${h.end_frame + 1}f`;
+      html += `<tr data-hb="${h.index}">
+        <td><span class="hb-pill" style="background:${col}"></span>${h.name}</td>
+        <td>${fspan}</td>
+        <td><b>${h.x_min} ~ ${h.x_max}</b></td>
+        <td>${h.y_top} ~ ${h.y_bot}</td>
+        <td>${h.damage}% / ${h.angle}°</td>
+      </tr>`;
+    });
+    html += `</tbody></table></div>`;
+  }
+
+  els.infoPanel.innerHTML = html;
+  updateFrameHighlight();
+}
+
+function resizeCanvas() {
+  const rect = els.canvasWrap.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  els.canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+  els.canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  render();
+}
+
+function screenToWorld(sx, sy) {
+  const rect = els.canvasWrap.getBoundingClientRect();
+  const cx = rect.width / 2 + state.panX;
+  const cy = rect.height / 2 + state.panY;
+  const wx = (sx - cx) / state.zoom;
+  const wy = (sy - cy) / state.zoom;
+  return { wx, wy };
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+function render() {
+  const rect = els.canvasWrap.getBoundingClientRect();
+  const W = rect.width, H = rect.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#0d0e14";
+  ctx.fillRect(0, 0, W, H);
+
+  const z = state.zoom;
+  const originX = W / 2 + state.panX;
+  const originY = H / 2 + state.panY;
+
+  // 1. Pixel Ruler Grid
+  if (els.chkGrid.checked) {
+    const step = 20;
+    const major = 50;
+    const minWX = Math.floor((-originX) / z / step) * step;
+    const maxWX = Math.ceil((W - originX) / z / step) * step;
+    const minWY = Math.floor((-originY) / z / step) * step;
+    const maxWY = Math.ceil((H - originY) / z / step) * step;
+
+    ctx.lineWidth = 1;
+    for (let gx = minWX; gx <= maxWX; gx += step) {
+      const sx = Math.round(originX + gx * z) + 0.5;
+      ctx.strokeStyle = (gx === 0) ? "rgba(255,255,255,0.32)" : "rgba(255,255,255,0.055)";
+      ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, H); ctx.stroke();
+    }
+    for (let gy = minWY; gy <= maxWY; gy += step) {
+      const sy = Math.round(originY + gy * z) + 0.5;
+      ctx.strokeStyle = (gy === 0) ? "rgba(255,255,255,0.42)" : "rgba(255,255,255,0.055)";
+      ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(W, sy); ctx.stroke();
+    }
+
+    // Major 50px ruler ticks & numbers along ground line and vertical axis
+    ctx.fillStyle = "rgba(180,188,215,0.65)";
+    ctx.font = "11px monospace";
+    for (let gx = Math.floor(minWX / major) * major; gx <= maxWX; gx += major) {
+      if (gx === 0) continue;
+      const sx = originX + gx * z;
+      ctx.strokeStyle = "rgba(255,255,255,0.14)";
+      ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, H); ctx.stroke();
+      ctx.fillText((gx > 0 ? "+" : "") + gx, sx + 3, originY + 13);
+    }
+    for (let gy = Math.floor(minWY / major) * major; gy <= maxWY; gy += major) {
+      if (gy === 0) continue;
+      const sy = originY + gy * z;
+      ctx.strokeStyle = "rgba(255,255,255,0.14)";
+      ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(W, sy); ctx.stroke();
+      ctx.fillText(String(gy), originX + 4, sy - 3);
+    }
+  }
+
+  // Ground line & Foot Origin marker
+  ctx.strokeStyle = "rgba(255,255,255,0.5)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(0, originY); ctx.lineTo(W, originY); ctx.stroke();
+
+  const mv = state.move;
+  const mod = state.mod;
+  if (!mv || !mod) return;
+
+  const flip = els.chkFlip.checked ? -1 : 1;
+  const sim = getSimulatedOffset(mv, state.frame);
+  const drawOriginX = originX + sim.dx * flip * z;
+  const drawOriginY = originY + sim.dy * z;
+
+  const sprFrameIdx = getSpriteFrameIndex(mv, state.frame);
+
+  ctx.save();
+  ctx.translate(drawOriginX, drawOriginY);
+  ctx.scale(flip * z, z);
+  ctx.imageSmoothingEnabled = false;
+
+  // 2. Hurtbox Sprite Overlay (always 1x world scale, supports 2D grid atlas!)
+  if (els.chkHurtbox.checked && mv.hurtbox_sprite) {
+    const him = loadImg(imgUrl(mv.hurtbox_sprite));
+    if (him && him.complete && him.naturalWidth > 0) {
+      const fi = Math.min(mv.hurtbox_sprite.frames - 1, sprFrameIdx);
+      const fw = mv.hurtbox_sprite.frame_w, fh = mv.hurtbox_sprite.frame_h;
+      const cols = mv.hurtbox_sprite.cols || mv.hurtbox_sprite.frames || 1;
+      const sx = (fi % cols) * fw;
+      const sy = Math.floor(fi / cols) * fh;
+      const off = mv.hurtbox_offset || [fw / 2, fh];
+      ctx.save();
+      ctx.globalAlpha = 0.35;
+      ctx.drawImage(him, sx, sy, fw, fh, -off[0], -off[1], fw, fh);
+      ctx.restore();
+    }
+  }
+
+  // 3. Character Sprite (scaled by draw_scale: 2x when small_sprites=1, supports 2D grid atlas!)
+  if (els.chkSprite.checked) {
+    if (mv.kind === "sequence" && mv.sequence_frames && mv.sequence_frames.length) {
+      const idx = Math.min(mv.sequence_frames.length - 1, sprFrameIdx);
+      const sf = mv.sequence_frames[idx];
+      const im = loadImg(imgUrl(sf));
+      if (im && im.complete && im.naturalWidth > 0) {
+        const s = mod.draw_scale || 2;
+        const ox = (sf.ox !== undefined) ? sf.ox : sf.w / 2;
+        const oy = (sf.oy !== undefined) ? sf.oy : sf.h * 0.85;
+        ctx.drawImage(im, -ox * s, -oy * s, sf.w * s, sf.h * s);
+      }
+    } else if (mv.sprite) {
+      const im = loadImg(imgUrl(mv.sprite));
+      if (im && im.complete && im.naturalWidth > 0) {
+        const fi = Math.min(mv.sprite.frames - 1, sprFrameIdx);
+        const fw = mv.sprite.frame_w, fh = mv.sprite.frame_h;
+        const cols = mv.sprite.cols || mv.sprite.frames || 1;
+        const sx = (fi % cols) * fw;
+        const sy = Math.floor(fi / cols) * fh;
+        const off = mv.sprite_offset || [fw / 2, fh];
+        const s = mod.draw_scale;
+        ctx.drawImage(im, sx, sy, fw, fh, -off[0] * s, -off[1] * s, fw * s, fh * s);
+      }
+    }
+  }
+
+  // 4. Active Hitboxes
+  const activeHbs = getActiveHitboxes(mv, state.frame);
+  if (els.chkHitbox.checked) {
+    for (const h of activeHbs) {
+      if (h.w <= 0 || h.h <= 0) continue;
+      const cIdx = (h.index - 1) % HITBOX_COLORS.length;
+      const col = HITBOX_COLORS[cIdx];
+      ctx.fillStyle = col.fill;
+      ctx.strokeStyle = col.stroke;
+      ctx.lineWidth = 1.6 / z;
+
+      if (h.shape === 1) {
+        ctx.fillRect(h.x - h.w / 2, h.y - h.h / 2, h.w, h.h);
+        ctx.strokeRect(h.x - h.w / 2, h.y - h.h / 2, h.w, h.h);
+      } else if (h.shape === 2) {
+        drawRoundedRect(ctx, h.x - h.w / 2, h.y - h.h / 2, h.w, h.h, Math.min(h.w, h.h) * 0.35);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.ellipse(h.x, h.y, h.w / 2, h.h / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Knockback Angle Arrow
+      if (els.chkAngle.checked) {
+        const angDeg = h.angle === 361 ? 45 : h.angle;
+        const rad = (-angDeg * Math.PI) / 180;
+        const len = Math.max(14, Math.min(34, 12 + h.bkb * 2));
+        const tx = h.x + Math.cos(rad) * len;
+        const ty = h.y + Math.sin(rad) * len;
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.6 / z;
+        ctx.beginPath();
+        ctx.moveTo(h.x, h.y);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        // Arrowhead
+        const ah = 5;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(tx - Math.cos(rad - 0.5) * ah, ty - Math.sin(rad - 0.5) * ah);
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(tx - Math.cos(rad + 0.5) * ah, ty - Math.sin(rad + 0.5) * ah);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Foot origin crosshair
+  ctx.strokeStyle = "#22c55e";
+  ctx.lineWidth = 1.5 / z;
+  ctx.beginPath();
+  ctx.moveTo(-6, 0); ctx.lineTo(6, 0);
+  ctx.moveTo(0, -6); ctx.lineTo(0, 6);
+  ctx.stroke();
+
+  ctx.restore();
+
+  // HUD Overlay
+  const w = getWindowAtFrame(mv, state.frame);
+  const hbSummary = activeHbs.length
+    ? activeHbs.map(h => `#${h.index}(${h.damage}% · X:${h.x_min}~${h.x_max})`).join(" | ")
+    : "无活跃判定";
+  els.hudOverlay.innerHTML = `
+    <div><b>${mod.name}</b> · ${mv.name}</div>
+    <div>帧: <b>${state.frame + 1}/${Math.max(1, mv.total_frames)}</b> · 窗口: <b>${w ? "W" + w.index : "-"}</b> · 精灵帧: <b>#${sprFrameIdx}</b></div>
+    <div style="color:${activeHbs.length ? "#ff8a8e" : "#9398b0"}">判定: ${hbSummary}</div>
+  `;
+}
+
+function updatePlayButton() {
+  els.btnPlay.textContent = state.playing ? "暂停 (Space)" : "播放 (Space)";
+}
+
+function stepFrame(delta) {
+  if (!state.move || state.move.total_frames <= 0) return;
+  state.frame = (state.frame + delta + state.move.total_frames) % state.move.total_frames;
+  updateFrameHighlight();
+  render();
+}
+
+function loop(now) {
+  const dt = now - state.lastTick;
+  state.lastTick = now;
+  if (state.playing && state.move && state.move.total_frames > 0) {
+    const msPerFrame = (1000 / 60) / state.speed;
+    state.accumMs += dt;
+    if (state.accumMs >= msPerFrame) {
+      const steps = Math.floor(state.accumMs / msPerFrame);
+      state.accumMs -= steps * msPerFrame;
+      state.frame = (state.frame + steps) % state.move.total_frames;
+      updateFrameHighlight();
+      render();
+    }
+  }
+  requestAnimationFrame(loop);
+}
+
+// Events
+els.charSelect.onchange = () => selectMod(els.charSelect.value);
+els.moveSearch.oninput = () => renderMoveList();
+els.btnReload.onclick = () => fetchCatalog(true);
+els.btnPlay.onclick = () => { state.playing = !state.playing; updatePlayButton(); };
+els.btnPrev.onclick = () => { state.playing = false; updatePlayButton(); stepFrame(-1); };
+els.btnNext.onclick = () => { state.playing = false; updatePlayButton(); stepFrame(1); };
+els.frameSlider.oninput = () => {
+  state.playing = false;
+  updatePlayButton();
+  state.frame = parseInt(els.frameSlider.value, 10) || 0;
+  updateFrameHighlight();
+  render();
+};
+els.speedSelect.onchange = () => { state.speed = parseFloat(els.speedSelect.value); };
+els.zoomSelect.onchange = () => { state.zoom = parseFloat(els.zoomSelect.value); render(); };
+els.btnResetView.onclick = () => { state.panX = 0; state.panY = 45; state.zoom = 2.5; els.zoomSelect.value = "2.5"; render(); };
+
+for (const chk of [els.chkSprite, els.chkHitbox, els.chkHurtbox, els.chkAngle, els.chkGrid, els.chkSimMove, els.chkFlip]) {
+  chk.onchange = () => render();
+}
+
+els.canvas.addEventListener("mousedown", e => {
+  state.dragging = true;
+  state.dragStartX = e.clientX - state.panX;
+  state.dragStartY = e.clientY - state.panY;
+});
+window.addEventListener("mouseup", () => { state.dragging = false; });
+window.addEventListener("mousemove", e => {
+  const rect = els.canvas.getBoundingClientRect();
+  if (state.dragging) {
+    state.panX = e.clientX - state.dragStartX;
+    state.panY = e.clientY - state.dragStartY;
+    render();
+  }
+  if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+    const { wx, wy } = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    const flip = els.chkFlip.checked ? -1 : 1;
+    els.cursorReadout.textContent = `鼠标坐标: X ${Math.round(wx * flip)} px, Y ${Math.round(wy)} px (滚轮缩放 / 拖拽平移)`;
+  }
+});
+els.canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.15 : 0.87;
+  state.zoom = Math.max(0.8, Math.min(8, state.zoom * factor));
+  render();
+}, { passive: false });
+
+window.addEventListener("keydown", e => {
+  if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+  if (e.code === "Space") { e.preventDefault(); state.playing = !state.playing; updatePlayButton(); }
+  else if (e.code === "ArrowLeft") { e.preventDefault(); state.playing = false; updatePlayButton(); stepFrame(-1); }
+  else if (e.code === "ArrowRight") { e.preventDefault(); state.playing = false; updatePlayButton(); stepFrame(1); }
+});
+
+window.addEventListener("resize", resizeCanvas);
+resizeCanvas();
+fetchCatalog(false);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
