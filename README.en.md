@@ -1,6 +1,6 @@
 # ROA Frame Viewer
 
-[**简体中文**](README.md) | **English**
+[**简体中文**](README.md) | **English** · **Created by Nanami**
 
 An open-source, 100% client-side **Rivals of Aether (ROA) Workshop** character frame data, hitbox, hurtbox, projectile, and `colors.gml` palette inspector.
 
@@ -20,7 +20,7 @@ An open-source, 100% client-side **Rivals of Aether (ROA) Workshop** character f
 - Your local mods are still parsed **100% locally in your browser** — nothing is ever uploaded.
 
 ### Option 2: Offline Single-File HTML (No Internet, No Node.js, No Server)
-1. Go to the [**Releases**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases) page and download **[`ROA-Frame-Viewer-v1.0.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.0.0.zip)** (~277 KB, containing `ROA-Frame-Viewer.html` and a quick-start `使用说明.txt`).
+1. Go to the [**Releases**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases) page and download **[`ROA-Frame-Viewer-v1.1.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.1.0.zip)** (~286 KB, containing `ROA-Frame-Viewer.html` and a quick-start `使用说明.txt`).
 2. Unzip and **double-click `ROA-Frame-Viewer.html`** to open it directly in Edge, Chrome, or Firefox.
 3. Click **Open Folder** or drag & drop your local ROA character folder / `.zip` onto the window.
 
@@ -178,6 +178,7 @@ npm run stress-test -- --dir "<SteamLibrary>/steamapps/workshop/content/383980"
 
 ## Attribution & License
 
+- Created by **Nanami** ([@Cuifa01](https://github.com/Cuifa01))
 - `demo/ROA_Character_Template` is based on the community-maintained [Rivals Assistant Character Template](https://github.com/Rivals-Workshop-Community-Projects/rivals-character-template), bundled solely as a copyright-safe default demo.
 - Screenshots feature Workshop character **Roland** (by `roboshyguy`, Steam Workshop ID `3232004081`) solely for UI demonstration — no third-party character assets are included in this repository.
 - *Rivals of Aether* is a trademark of Aether Studios. This is an independent open-source community tool licensed under the [MIT License](LICENSE).
