@@ -12,6 +12,12 @@ import {
 import { computeActiveSpans, getActiveProjectiles } from '../frameMath';
 import { parseRoAMod, type ModFileSource } from '../modParser';
 import { computeAtlasGrid } from '../pngSlicer';
+import { getDummyDimensions } from '../roaConstants';
+import {
+  getHitboxesHittingDummy,
+  hitTestReferenceDummy,
+  type StageRenderOptions,
+} from '../../render/stageRenderer';
 
 function makeNodeSource(rootDir: string, id = 'demo'): ModFileSource {
   const rels: string[] = [];
@@ -270,5 +276,58 @@ describe('Smart character search (name, multi-word, compact, author, ID, descrip
     expect(scoreCharacterMatch(sample[2], 'sakuya balanced')).toBeGreaterThan(50);
     expect(scoreCharacterMatch(sample[2], 'scarlet devil')).toBeGreaterThan(0);
     expect(scoreCharacterMatch(sample[0], 'nonexistent')).toBe(0);
+  });
+});
+
+describe('Scale reference dummy dimensions & hitbox intersection', () => {
+  it('exposes exact official RoA hurtbox sizes and detects active hitbox hits', async () => {
+    const zIdle = getDummyDimensions('zetterburn', 'idle');
+    expect(zIdle.w).toBe(42);
+    expect(zIdle.h).toBe(59);
+    const zCrouch = getDummyDimensions('zetterburn', 'crouch');
+    expect(zCrouch.w).toBe(42);
+    expect(zCrouch.h).toBe(36);
+    const eIdle = getDummyDimensions('etalus', 'idle');
+    expect(eIdle.w).toBe(80);
+    expect(eIdle.h).toBe(64);
+
+    const demoDir = path.resolve(process.cwd(), 'demo', 'ROA_Character_Template');
+    const mod = await parseRoAMod(makeNodeSource(demoDir, 'ROA_Character_Template'));
+    const ftilt = mod.moves.find((m) => m.id === 'ftilt')!;
+    const activeFrame = (ftilt.startup ?? 1) - 1;
+
+    const baseOpts: StageRenderOptions = {
+      zoom: 2.5,
+      panX: 0,
+      panY: 56,
+      showSprite: true,
+      showHitbox: true,
+      showHurtbox: true,
+      showAngle: true,
+      showProjectile: true,
+      showGrid: true,
+      simMove: false,
+      flip: false,
+      whiffMode: false,
+      showDummy: true,
+      dummyPreset: 'zetterburn',
+      dummyPose: 'idle',
+      dummyX: 40,
+      dummyY: 0,
+      paletteIndex: 0,
+      rawMask: false,
+      hoveredHitboxIndex: null,
+      selectedHitboxIndex: null,
+    };
+
+    // Dummy close in front gets hit on active frame
+    expect(getHitboxesHittingDummy(ftilt, activeFrame, baseOpts).length).toBeGreaterThan(0);
+    // Dummy far away does not get hit
+    expect(getHitboxesHittingDummy(ftilt, activeFrame, { ...baseOpts, dummyX: 300 })).toEqual([]);
+    // Dummy off returns no hits
+    expect(getHitboxesHittingDummy(ftilt, activeFrame, { ...baseOpts, showDummy: false })).toEqual([]);
+    // Drag hit-test hits inside Zetterburn box [19..61] x [-59..0]
+    expect(hitTestReferenceDummy(baseOpts, 40, -30)).toBe(true);
+    expect(hitTestReferenceDummy(baseOpts, 200, -30)).toBe(false);
   });
 });

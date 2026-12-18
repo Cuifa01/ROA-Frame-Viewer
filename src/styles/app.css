@@ -945,6 +945,95 @@ code {
   color: #e9d5ff;
 }
 
+.toggle-chip.amber.on {
+  background: rgba(249, 115, 22, 0.16);
+  border-color: rgba(251, 146, 60, 0.6);
+  color: #fed7aa;
+}
+
+.dummy-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 10px;
+  background: rgba(20, 24, 34, 0.92);
+  border-bottom: 1px solid rgba(251, 146, 60, 0.28);
+  font-size: 11px;
+}
+
+.dummy-bar-label {
+  color: #fdba74;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dummy-select {
+  background: var(--bg-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dummy-seg {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.dummy-btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 3px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.12s;
+}
+
+.dummy-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.dummy-btn.on {
+  background: rgba(249, 115, 22, 0.22);
+  color: #fed7aa;
+  font-weight: 600;
+}
+
+.dummy-coords {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(15, 19, 28, 0.7);
+  border: 1px solid var(--border);
+}
+
+.dummy-hint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.stage-canvas.grab-dummy {
+  cursor: grab;
+}
+
+.stage-canvas.grabbing-dummy {
+  cursor: grabbing;
+}
+
 .zoom-select,
 .speed-select {
   background: var(--bg-2);

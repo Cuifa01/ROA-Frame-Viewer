@@ -9,16 +9,23 @@ import {
   Shield,
   Sparkles,
   Swords,
+  User,
   Wind,
   AlertTriangle,
 } from 'lucide-react';
 import { getActiveHitboxes, getSpriteFrameIndex, getWindowAtFrame } from '../engine/frameMath';
-import { ANGLE_FLIPPER_LABELS } from '../engine/roaConstants';
+import {
+  ANGLE_FLIPPER_LABELS,
+  DUMMY_PRESETS,
+  getDummyDimensions,
+  type DummyPresetId,
+} from '../engine/roaConstants';
 import type { HitboxData, MoveData, RoAMod } from '../engine/types';
 import { useI18n } from '../i18n';
 import type { SpriteSurfaceCache } from '../render/paletteRenderer';
 import {
   hitTestActiveHitbox,
+  hitTestReferenceDummy,
   renderStage,
   type StageRenderOptions,
 } from '../render/stageRenderer';
@@ -52,12 +59,20 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const [hoverInfo, setHoverInfo] = useState<{ hb: HitboxData; sx: number; sy: number } | null>(
     null,
   );
+  const [hoverDummy, setHoverDummy] = useState(false);
+  const [draggingDummy, setDraggingDummy] = useState(false);
   const [redrawNonce, setRedrawNonce] = useState(0);
 
-  const dragRef = useRef<{ active: boolean; startX: number; startY: number }>({
-    active: false,
+  const dragRef = useRef<{
+    mode: 'none' | 'pan' | 'dummy';
+    startX: number;
+    startY: number;
+    moved: boolean;
+  }>({
+    mode: 'none',
     startX: 0,
     startY: 0,
+    moved: false,
   });
 
   const drawNow = useCallback(() => {
@@ -96,10 +111,32 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
+    const wrap = wrapRef.current;
+    if (wrap && renderOpts.showDummy) {
+      const rect = wrap.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const cx = rect.width / 2 + renderOpts.panX;
+      const cy = rect.height / 2 + renderOpts.panY;
+      const wx = (sx - cx) / renderOpts.zoom;
+      const wy = (sy - cy) / renderOpts.zoom;
+      if (hitTestReferenceDummy(renderOpts, wx, wy)) {
+        dragRef.current = {
+          mode: 'dummy',
+          startX: wx - renderOpts.dummyX,
+          startY: wy - renderOpts.dummyY,
+          moved: false,
+        };
+        setDraggingDummy(true);
+        setHoverInfo(null);
+        return;
+      }
+    }
     dragRef.current = {
-      active: true,
+      mode: 'pan',
       startX: e.clientX - renderOpts.panX,
       startY: e.clientY - renderOpts.panY,
+      moved: false,
     };
   };
 
@@ -107,8 +144,26 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const wrap = wrapRef.current;
     if (!wrap) return;
     const rect = wrap.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const cx = rect.width / 2 + renderOpts.panX;
+    const cy = rect.height / 2 + renderOpts.panY;
+    const wx = (sx - cx) / renderOpts.zoom;
+    const wy = (sy - cy) / renderOpts.zoom;
 
-    if (dragRef.current.active) {
+    if (dragRef.current.mode === 'dummy') {
+      dragRef.current.moved = true;
+      let nextX = Math.round(wx - dragRef.current.startX);
+      let nextY = Math.round(wy - dragRef.current.startY);
+      if (Math.abs(nextX) <= 4) nextX = 0;
+      if (Math.abs(nextY) <= 6) nextY = 0;
+      onUpdateOpts({ dummyX: nextX, dummyY: nextY });
+      setHoverInfo(null);
+      return;
+    }
+
+    if (dragRef.current.mode === 'pan') {
+      dragRef.current.moved = true;
       onUpdateOpts({
         panX: e.clientX - dragRef.current.startX,
         panY: e.clientY - dragRef.current.startY,
@@ -117,14 +172,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       return;
     }
 
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const cx = rect.width / 2 + renderOpts.panX;
-    const cy = rect.height / 2 + renderOpts.panY;
-    const wx = (sx - cx) / renderOpts.zoom;
-    const wy = (sy - cy) / renderOpts.zoom;
     const flip = renderOpts.flip ? -1 : 1;
     setCursorWorld({ x: Math.round(wx * flip), y: Math.round(wy) });
+
+    const overDummy = hitTestReferenceDummy(renderOpts, wx, wy);
+    if (overDummy !== hoverDummy) setHoverDummy(overDummy);
 
     const hit = hitTestActiveHitbox(move, frame, renderOpts, wx, wy);
     if (hit) {
@@ -141,10 +193,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   };
 
   const handleMouseUp = () => {
-    dragRef.current.active = false;
+    dragRef.current.mode = 'none';
+    setDraggingDummy(false);
   };
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (dragRef.current.moved) {
+      dragRef.current.moved = false;
+      return;
+    }
     const wrap = wrapRef.current;
     if (!wrap) return;
     const rect = wrap.getBoundingClientRect();
@@ -245,6 +302,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             <Wind size={13} />
             <span>{t.toolbar.whiff}</span>
           </button>
+          <button
+            className={`toggle-chip amber ${renderOpts.showDummy ? 'on' : ''}`}
+            onClick={() => onUpdateOpts({ showDummy: !renderOpts.showDummy })}
+            title={t.toolbar.dummyTitle}
+          >
+            <User size={13} />
+            <span>{t.toolbar.dummy}</span>
+          </button>
         </div>
 
         <div className="toolbar-right">
@@ -277,15 +342,78 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         </div>
       </div>
 
+      {renderOpts.showDummy && (
+        <div className="dummy-bar">
+          <span className="dummy-bar-label">{t.dummyBar.label}</span>
+          <select
+            className="dummy-select"
+            value={renderOpts.dummyPreset}
+            onChange={(e) => onUpdateOpts({ dummyPreset: e.target.value as DummyPresetId })}
+            aria-label={t.dummyBar.label}
+          >
+            {DUMMY_PRESETS.map((p) => {
+              const d = getDummyDimensions(p.id, renderOpts.dummyPose);
+              return (
+                <option key={p.id} value={p.id}>
+                  {locale === 'zh' ? p.shortZh : p.shortEn} · {d.w}×{d.h}
+                </option>
+              );
+            })}
+          </select>
+
+          <div className="dummy-seg">
+            <button
+              type="button"
+              className={`dummy-btn ${renderOpts.dummyPose === 'idle' ? 'on' : ''}`}
+              onClick={() => onUpdateOpts({ dummyPose: 'idle' })}
+            >
+              {t.dummyBar.stand}
+            </button>
+            <button
+              type="button"
+              className={`dummy-btn ${renderOpts.dummyPose === 'crouch' ? 'on' : ''}`}
+              onClick={() => onUpdateOpts({ dummyPose: 'crouch' })}
+            >
+              {t.dummyBar.crouch}
+            </button>
+          </div>
+
+          <div className="dummy-seg">
+            <button
+              type="button"
+              className={`dummy-btn ${renderOpts.dummyX === 0 && renderOpts.dummyY === 0 ? 'on' : ''}`}
+              onClick={() => onUpdateOpts({ dummyX: 0, dummyY: 0 })}
+            >
+              {t.dummyBar.overlap}
+            </button>
+            <button
+              type="button"
+              className={`dummy-btn ${renderOpts.dummyX === 56 && renderOpts.dummyY === 0 ? 'on' : ''}`}
+              onClick={() => onUpdateOpts({ dummyX: 56, dummyY: 0 })}
+            >
+              {t.dummyBar.inFront}
+            </button>
+          </div>
+
+          <span className="dummy-coords">
+            X {renderOpts.dummyX >= 0 ? '+' : ''}
+            {renderOpts.dummyX}, Y {renderOpts.dummyY}
+          </span>
+          <span className="dummy-hint">{t.dummyBar.dragHint}</span>
+        </div>
+      )}
+
       <div className="canvas-viewport" ref={wrapRef}>
         <canvas
           ref={canvasRef}
-          className="stage-canvas"
+          className={`stage-canvas ${draggingDummy ? 'grabbing-dummy' : hoverDummy ? 'grab-dummy' : ''}`}
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
           onMouseLeave={() => {
-            dragRef.current.active = false;
+            dragRef.current.mode = 'none';
+            setDraggingDummy(false);
+            setHoverDummy(false);
             setHoverInfo(null);
             if (renderOpts.hoveredHitboxIndex !== null) {
               onUpdateOpts({ hoveredHitboxIndex: null });

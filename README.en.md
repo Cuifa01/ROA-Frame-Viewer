@@ -122,6 +122,7 @@ npm run build:offline  # Build standalone double-click dist-offline/ROA-Frame-Vi
 | **Sim Motion** | Simulate window horizontal/vertical velocity displacement (`AG_WINDOW_HSPEED` / `VSPEED`). |
 | **Flip** | Horizontally mirror the character & hitboxes to face left. |
 | **Whiff (1.5×)** | Switch timeline & duration preview between **Hit** and **Whiff** (multiplies windows with `AG_WINDOW_HAS_WHIFFLAG` by `ceil(length × 1.5)`). |
+| **Dummy** | Toggle a vector scale-reference dummy (official RoA hurtbox sizes: Zetterburn `42×59`, Ori, Orcane, Kragg, Etalus) with Idle/Crouch pose, overlap `(0,0)` size comparison, direct canvas dragging, and live `HIT!` collision detection. |
 
 ### Timeline Phase Colors
 | Color | Phase | Meaning |
