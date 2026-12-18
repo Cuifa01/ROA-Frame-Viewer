@@ -3,7 +3,11 @@ import { formatActiveSpans, getEffectiveTotalFrames } from '../engine/frameMath'
 import type { MoveData, RoAMod } from '../engine/types';
 import type { Locale } from '../i18n/locales';
 import type { SpriteSurfaceCache } from './paletteRenderer';
-import { renderStage, type StageRenderOptions } from './stageRenderer';
+import {
+  renderStage,
+  resolveActiveMoveVisuals,
+  type StageRenderOptions,
+} from './stageRenderer';
 
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -45,19 +49,14 @@ export async function exportMoveGif(
     rawMask: baseOpts.rawMask,
     applyPalette: true,
   };
-  await surfaceCache.getSurfaceAsync(
-    baseOpts.useAirSprite && move.airSprite ? move.airSprite : move.sprite,
-    palOpts,
-  );
-  await surfaceCache.getSurfaceAsync(
-    baseOpts.useAirSprite && move.airHurtboxSprite ? move.airHurtboxSprite : move.hurtboxSprite,
-    {
-      colorData: null,
-      paletteIndex: 0,
-      rawMask: true,
-      applyPalette: false,
-    },
-  );
+  const visuals = resolveActiveMoveVisuals(move, baseOpts);
+  await surfaceCache.getSurfaceAsync(visuals.sprite, palOpts);
+  await surfaceCache.getSurfaceAsync(visuals.hurtboxSprite, {
+    colorData: null,
+    paletteIndex: 0,
+    rawMask: true,
+    applyPalette: false,
+  });
   for (const hb of move.hitboxes) {
     if (hb.projectile?.sprite) {
       await surfaceCache.getSurfaceAsync(hb.projectile.sprite, palOpts);

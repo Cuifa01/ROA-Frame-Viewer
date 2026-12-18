@@ -20,6 +20,7 @@ import { getDummyDimensions } from '../roaConstants';
 import {
   getHitboxesHittingDummy,
   hitTestReferenceDummy,
+  resolveActiveMoveVisuals,
   type StageRenderOptions,
 } from '../../render/stageRenderer';
 
@@ -470,5 +471,129 @@ describe('v1.2.0: Branch windows, Air sprite/hurtbox, and Dynamic hitbox preview
     expect(
       getHitboxesHittingDummy(uspecial, 65, { ...opts, selectedHitboxIndex: 2 }),
     ).toEqual([2]);
+  });
+});
+
+describe('v1.3.0: Generic Multi-Form / Stand switcher & Script Alt-Sprites', () => {
+  it('auto-detects conditional Stand/mode forms (bool flag & get_synced_var) and dynamic script alt sprites', async () => {
+    const makePngHeader = (w: number, h: number) => {
+      const b = new Uint8Array(24);
+      b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+      const dv = new DataView(b.buffer);
+      dv.setUint32(16, w, false);
+      dv.setUint32(20, h, false);
+      return b;
+    };
+
+    const textFiles: Record<string, string> = {
+      'config.ini': '[general]\nname="GenericStandChar"\n',
+      'scripts/init.gml': `
+        is_stand = 0;
+        if (is_stand) {
+          char_height = 84;
+          gravity_speed = 0;
+        } else {
+          char_height = 68;
+          gravity_speed = 0.5;
+        }
+      `,
+      'scripts/attacks/fstrong.gml': `
+        if (is_stand) {
+          set_attack_value(AT_FSTRONG, AG_SPRITE, sprite_get("stand_fstrong"));
+          set_attack_value(AT_FSTRONG, AG_NUM_WINDOWS, 2);
+          set_window_value(AT_FSTRONG, 1, AG_WINDOW_LENGTH, 10);
+          set_window_value(AT_FSTRONG, 2, AG_WINDOW_LENGTH, 12);
+          set_num_hitboxes(AT_FSTRONG, 1);
+          set_hitbox_value(AT_FSTRONG, 1, HG_WINDOW, 2);
+          set_hitbox_value(AT_FSTRONG, 1, HG_LIFETIME, 4);
+          set_hitbox_value(AT_FSTRONG, 1, HG_WIDTH, 90);
+          set_hitbox_value(AT_FSTRONG, 1, HG_HEIGHT, 60);
+          set_hitbox_value(AT_FSTRONG, 1, HG_DAMAGE, 14);
+        } else {
+          set_attack_value(AT_FSTRONG, AG_SPRITE, sprite_get("fstrong"));
+          set_attack_value(AT_FSTRONG, AG_NUM_WINDOWS, 2);
+          set_window_value(AT_FSTRONG, 1, AG_WINDOW_LENGTH, 12);
+          set_window_value(AT_FSTRONG, 2, AG_WINDOW_LENGTH, 18);
+          set_num_hitboxes(AT_FSTRONG, 1);
+          set_hitbox_value(AT_FSTRONG, 1, HG_WINDOW, 2);
+          set_hitbox_value(AT_FSTRONG, 1, HG_LIFETIME, 3);
+          set_hitbox_value(AT_FSTRONG, 1, HG_WIDTH, 70);
+          set_hitbox_value(AT_FSTRONG, 1, HG_HEIGHT, 40);
+          set_hitbox_value(AT_FSTRONG, 1, HG_DAMAGE, 8);
+        }
+      `,
+      'scripts/attacks/fair.gml': `
+        if (is_stand) {
+          set_attack_value(AT_FAIR, AG_SPRITE, sprite_get("stand_fair"));
+          set_attack_value(AT_FAIR, AG_NUM_WINDOWS, 1);
+          set_window_value(AT_FAIR, 1, AG_WINDOW_LENGTH, 18);
+        } else {
+          set_attack_value(AT_FAIR, AG_SPRITE, sprite_get("fair"));
+          set_attack_value(AT_FAIR, AG_NUM_WINDOWS, 1);
+          set_window_value(AT_FAIR, 1, AG_WINDOW_LENGTH, 22);
+        }
+      `,
+      'scripts/attack_update.gml': `
+        // Live facing swap for base fair
+        if (spr_dir == -1) {
+          set_attack_value(AT_FAIR, AG_SPRITE, sprite_get("fair_left"));
+        }
+        // Commented-out dead code must be ignored:
+        // set_attack_value(AT_FAIR, AG_SPRITE, sprite_get("fair_dead"));
+      `,
+    };
+
+    const binFiles: Record<string, Uint8Array> = {
+      'sprites/fstrong_strip4.png': makePngHeader(256, 64),
+      'sprites/stand_fstrong_strip4.png': makePngHeader(256, 64),
+      'sprites/fair_strip4.png': makePngHeader(256, 64),
+      'sprites/stand_fair_strip4.png': makePngHeader(256, 64),
+      'sprites/fair_left_strip4.png': makePngHeader(256, 64),
+      'sprites/fair_dead_strip4.png': makePngHeader(256, 64),
+    };
+
+    const src: ModFileSource = {
+      id: 'generic_stand_test',
+      sourceKind: 'folder',
+      canReload: false,
+      listPaths: () => [...Object.keys(textFiles), ...Object.keys(binFiles)],
+      readText: async (p) => textFiles[p] ?? null,
+      readBytes: async (p) => binFiles[p] ?? null,
+      readHeaderBytes: async (p) => binFiles[p] ?? null,
+    };
+
+    const mod = await parseRoAMod(src);
+
+    // Auto-detected 2 forms: default + is_stand
+    expect(mod.forms?.length).toBe(2);
+    const baseForm = mod.forms![0];
+    const standForm = mod.forms![1];
+    expect(baseForm.isDefault).toBe(true);
+    expect(standForm.label).toBe('is_stand');
+    expect(baseForm.stats.charHeight).toBe(68);
+    expect(standForm.stats.charHeight).toBe(84);
+    expect(standForm.stats.gravitySpeed).toBe(0);
+
+    // Base vs Stand FStrong differ completely
+    const baseFs = baseForm.moves.find((m) => m.id === 'fstrong')!;
+    const standFs = standForm.moves.find((m) => m.id === 'fstrong')!;
+    expect(baseFs.sprite?.key).toBe('fstrong');
+    expect(baseFs.maxDamage).toBe(8);
+    expect(standFs.sprite?.key).toBe('stand_fstrong');
+    expect(standFs.maxDamage).toBe(14);
+    expect(standFs.totalFrames).toBe(22);
+
+    // Dynamic script alt-sprite detected for fair (`fair_left`), commented `fair_dead` ignored!
+    const baseFair = baseForm.moves.find((m) => m.id === 'fair')!;
+    expect(baseFair.altSprites?.map((v) => v.sprite.key)).toEqual(['fair_left']);
+    const visuals = resolveActiveMoveVisuals(baseFair, {
+      useAirSprite: false,
+      activeAltSpriteId: 'script_fair_left',
+    });
+    expect(visuals.sprite?.key).toBe('fair_left');
+
+    // Stand sprites & script alt sprites are NOT dumped into unbound 'sprites' category
+    const unboundKeys = baseForm.moves.filter((m) => m.category === 'sprites').map((m) => m.nameKey);
+    expect(unboundKeys).toEqual(['fair_dead']);
   });
 });

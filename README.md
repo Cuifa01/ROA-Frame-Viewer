@@ -16,7 +16,7 @@
 ## 快速开始
 
 ### 方式一：单文件离线版
-1. 打开本仓库右侧 [**Releases 发布页**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases)，下载离线包 **[`ROA-Frame-Viewer-v1.2.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.2.0.zip)**（约 290 KB，解压后双击 `ROA-Frame-Viewer.html` 即可离线使用，附带简短 `使用说明.txt`）。
+1. 打开本仓库右侧 [**Releases 发布页**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases)，下载离线包 **[`ROA-Frame-Viewer-v1.3.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.3.0.zip)**（约 295 KB，解压后双击 `ROA-Frame-Viewer.html` 即可离线使用，附带简短 `使用说明.txt`）。
 
 ### 方式二：在线网页版
 - 直接打开网址即可使用：**https://cuifa01.github.io/ROA-Frame-Viewer/**
@@ -94,6 +94,7 @@
 | **扩展 / 派生** | 投技（`AT_*THROW`）与扩展/自定义招式（`AT_EXTRA_1~3` 或自定义攻击编号）。 |
 | **基础动作** | 移动与防御动作（待机、步行、冲刺、跳跃、招架、翻滚、空闪、受击等）。 |
 | **未绑定贴图** | `sprites/` 目录中尚未被任何 `.gml` 脚本引用的独立贴图条，方便半成品作者在写代码前直接预览动画帧。 |
+| **`形态 / 分支` 切换栏** | 当角色招式脚本里自动检测到多形态 / 替身 / 分身 / 模式条件分支（如 `if (is_the_world)`、`get_synced_var(...) == ...`、`alt_cur == ...` 等，通用 AST 自动识别）时自动出现，一键切换整套形态招式、角色参数与全招式帧表。 |
 | **`F11`**（蓝色胶囊） | **首发帧（Startup）**：第 11 帧首次出现攻击判定（从第 1 帧开始计数）。 |
 | **`29f`**（灰色胶囊） | **命中总帧数**：按 60 FPS 计算该招式命中时的总持续帧数。 |
 | 青色星芒图标 | 该招式会发射 **飞行道具**（`HG_HITBOX_TYPE == 2`）。 |
@@ -112,7 +113,7 @@
 | **位移模拟** | 按窗口速度（`AG_WINDOW_HSPEED` / `VSPEED`）模拟出招时的角色位移。 |
 | **翻转** | 水平镜像翻转角色与判定框（面向左侧预览）。 |
 | **挥空帧 (1.5×)** | 切换「命中」与「挥空」时间轴：开启后，带 `AG_WINDOW_HAS_WHIFFLAG` 的窗口自动按 `ceil(时长 × 1.5)` 延长。 |
-| **空中贴图** | 当招式同时定义了 `AG_AIR_SPRITE`（或 `AG_HURTBOX_AIR_SPRITE`）时自动出现，一键切换地面/空中版本贴图与受击框。 |
+| **空中贴图 / 贴图变体** | 当招式定义了 `AG_AIR_SPRITE` / `AG_HURTBOX_AIR_SPRITE`，或在 `set_attack.gml` / `attack_update.gml` / `animation.gml` 中动态切换了备选贴图时自动出现，一键切换地面/空中或脚本备选贴图与配对受击框。 |
 | **稻草人** | 开关参考体型稻草人（纯矢量绘制，内置艾泽坦 Zetterburn `42×59`、奥日 Ori、奥卡恩 Orcane、克拉格 Kragg、埃塔鲁斯 Etalus 5 种官方标准受击框尺寸），支持站立/下蹲切换、叠放 `(0,0)` 比对身高体宽、画布直接拖拽移动与实时 `HIT!` 命中高亮。 |
 
 ### 四、底部时间轴色块含义

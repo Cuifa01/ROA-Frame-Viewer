@@ -33,11 +33,13 @@ import {
   hitTestActiveHitbox,
   hitTestReferenceDummy,
   renderStage,
+  resolveActiveMoveVisuals,
   type StageRenderOptions,
 } from '../render/stageRenderer';
 
 interface StageCanvasProps {
   mod: RoAMod | null;
+  activeFormLabel?: string | null;
   move: MoveData | null;
   frame: number;
   renderOpts: StageRenderOptions;
@@ -50,6 +52,7 @@ interface StageCanvasProps {
 
 export const StageCanvas: React.FC<StageCanvasProps> = ({
   mod,
+  activeFormLabel,
   move,
   frame,
   renderOpts,
@@ -232,6 +235,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const sprIdx = getSpriteFrameIndex(move, frame, renderOpts.whiffMode);
   const activeHbs = getActiveHitboxes(move, frame, renderOpts.whiffMode);
   const totalF = getEffectiveTotalFrames(move, renderOpts.whiffMode, renderOpts.showBranchWindows);
+  const altSprites = move?.altSprites ?? [];
+  const onlyAirAlt = altSprites.length === 1 && altSprites[0].kind === 'air';
+  const activeVisuals = move ? resolveActiveMoveVisuals(move, renderOpts) : null;
+  const activeAltId = renderOpts.activeAltSpriteId ?? (renderOpts.useAirSprite && move?.airSprite ? 'air' : '');
 
   return (
     <div className="stage-shell">
@@ -308,7 +315,45 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             <Wind size={13} />
             <span>{t.toolbar.whiff}</span>
           </button>
-          {move?.airSprite && (
+          {onlyAirAlt ? (
+            <button
+              className={`toggle-chip cyan ${activeAltId === 'air' ? 'on' : ''}`}
+              onClick={() => {
+                const nextAir = activeAltId !== 'air';
+                onUpdateOpts({ useAirSprite: nextAir, activeAltSpriteId: nextAir ? 'air' : null });
+              }}
+              title={t.toolbar.airSprite}
+            >
+              <Feather size={13} />
+              <span>{t.toolbar.airSprite}</span>
+            </button>
+          ) : altSprites.length > 0 ? (
+            <label
+              className={`alt-sprite-chip ${activeAltId ? 'on' : ''}`}
+              title={t.toolbar.altSprite}
+            >
+              <Feather size={13} />
+              <select
+                className="alt-sprite-select"
+                value={activeAltId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  onUpdateOpts({
+                    activeAltSpriteId: val || null,
+                    useAirSprite: val === 'air',
+                  });
+                }}
+                aria-label={t.toolbar.altSprite}
+              >
+                <option value="">{t.toolbar.defaultSprite}</option>
+                {altSprites.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.kind === 'air' ? t.toolbar.airSprite : v.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : move?.airSprite ? (
             <button
               className={`toggle-chip cyan ${renderOpts.useAirSprite ? 'on' : ''}`}
               onClick={() => onUpdateOpts({ useAirSprite: !renderOpts.useAirSprite })}
@@ -317,7 +362,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               <Feather size={13} />
               <span>{t.toolbar.airSprite}</span>
             </button>
-          )}
+          ) : null}
           <button
             className={`toggle-chip amber ${renderOpts.showDummy ? 'on' : ''}`}
             onClick={() => onUpdateOpts({ showDummy: !renderOpts.showDummy })}
@@ -443,6 +488,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           <div className="hud-card">
             <div className="hud-title">
               <strong>{mod.name}</strong>
+              {activeFormLabel && <span className="hud-form-pill">{activeFormLabel}</span>}
               <span className="hud-dot">·</span>
               <span>{move.displayName}</span>
               <span className="hud-const">{move.atkConst}</span>
@@ -457,8 +503,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               {curWin?.isBranch && (
                 <span className="hud-branch-pill">{t.timeline.branchPhase}</span>
               )}
-              {renderOpts.useAirSprite && move.airSprite && (
-                <span className="hud-branch-pill">{t.toolbar.airSprite}</span>
+              {activeVisuals?.activeVariantLabel && (
+                <span className="hud-branch-pill">
+                  {activeVisuals.activeVariantLabel === 'air'
+                    ? t.toolbar.airSprite
+                    : activeVisuals.activeVariantLabel}
+                </span>
               )}
               <span>
                 {t.hud.spriteFrame}: <b>#{sprIdx}</b>

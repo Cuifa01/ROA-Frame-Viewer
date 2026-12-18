@@ -41,8 +41,15 @@ export interface Translations {
     dummy: string;
     dummyTitle: string;
     airSprite: string;
+    altSprite: string;
+    defaultSprite: string;
     zoom: string;
     resetView: string;
+  };
+  forms: {
+    label: string;
+    defaultName: string;
+    tip: string;
   };
   dummyBar: {
     label: string;
@@ -285,8 +292,15 @@ export const LOCALES: Record<Locale, Translations> = {
       dummy: '稻草人',
       dummyTitle: '显示 / 隐藏参考体型稻草人（可比对角色身高体宽与招式命中）',
       airSprite: '空中贴图',
+      altSprite: '贴图变体',
+      defaultSprite: '默认贴图',
       zoom: '缩放',
       resetView: '重置视图',
+    },
+    forms: {
+      label: '形态 / 分支',
+      defaultName: '默认形态',
+      tip: '自动检测到的角色条件分支形态（如替身 / 分身 / 模式切换），点击直接切换完整招式集与参数',
     },
     dummyBar: {
       label: '参考体型',
@@ -527,8 +541,15 @@ export const LOCALES: Record<Locale, Translations> = {
       dummy: 'Dummy',
       dummyTitle: 'Toggle scale reference dummy to compare character size & attack reach',
       airSprite: 'Air Sprite',
+      altSprite: 'Sprite Variant',
+      defaultSprite: 'Default Sprite',
       zoom: 'Zoom',
       resetView: 'Reset View',
+    },
+    forms: {
+      label: 'Form / Variant',
+      defaultName: 'Default',
+      tip: 'Auto-detected conditional character forms (e.g. Stand / clone / stance). Click to switch full moveset & stats.',
     },
     dummyBar: {
       label: 'Scale Ref',

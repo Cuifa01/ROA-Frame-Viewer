@@ -43,6 +43,7 @@ export interface StageRenderOptions {
   whiffMode: boolean;
   showBranchWindows: boolean;
   useAirSprite: boolean;
+  activeAltSpriteId?: string | null;
   showDummy: boolean;
   dummyPreset: DummyPresetId;
   dummyPose: DummyPose;
@@ -421,6 +422,51 @@ export function hitTestReferenceDummy(
   );
 }
 
+/** Resolves the active sprite & hurtbox for a move (default, AG_AIR_SPRITE, or script alt sprite). */
+export function resolveActiveMoveVisuals(
+  move: MoveData,
+  opts: Pick<StageRenderOptions, 'useAirSprite' | 'activeAltSpriteId'>,
+): {
+  sprite: SpriteAsset | null;
+  spriteOffset: [number, number] | null;
+  hurtboxSprite: SpriteAsset | null;
+  hurtboxOffset: [number, number] | null;
+  usesCustomHurtbox: boolean;
+  activeVariantLabel: string | null;
+} {
+  if (opts.activeAltSpriteId && move.altSprites?.length) {
+    const found = move.altSprites.find((v) => v.id === opts.activeAltSpriteId);
+    if (found) {
+      return {
+        sprite: found.sprite,
+        spriteOffset: found.spriteOffset,
+        hurtboxSprite: found.hurtboxSprite ?? move.hurtboxSprite,
+        hurtboxOffset: found.hurtboxSprite ? (found.hurtboxOffset ?? null) : move.hurtboxOffset,
+        usesCustomHurtbox: Boolean(found.hurtboxSprite),
+        activeVariantLabel: found.kind === 'air' ? 'air' : found.label,
+      };
+    }
+  }
+  if (opts.useAirSprite && move.airSprite) {
+    return {
+      sprite: move.airSprite,
+      spriteOffset: move.airSpriteOffset,
+      hurtboxSprite: move.airHurtboxSprite ?? move.hurtboxSprite,
+      hurtboxOffset: move.airHurtboxSprite ? (move.airHurtboxOffset ?? null) : move.hurtboxOffset,
+      usesCustomHurtbox: Boolean(move.airHurtboxSprite),
+      activeVariantLabel: 'air',
+    };
+  }
+  return {
+    sprite: move.sprite,
+    spriteOffset: move.spriteOffset,
+    hurtboxSprite: move.hurtboxSprite,
+    hurtboxOffset: move.hurtboxOffset,
+    usesCustomHurtbox: false,
+    activeVariantLabel: null,
+  };
+}
+
 export function renderStage(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -540,10 +586,10 @@ export function renderStage(
   ctx.scale(flip * z, z);
   ctx.imageSmoothingEnabled = false;
 
-  // 3. Character Sprite (supports AG_AIR_SPRITE toggle + real colors.gml / init_shader.gml recoloring!)
-  const activeSprite = opts.useAirSprite && move.airSprite ? move.airSprite : move.sprite;
-  const activeSpriteOffset =
-    opts.useAirSprite && move.airSprite ? move.airSpriteOffset : move.spriteOffset;
+  // 3. Character Sprite (supports default, AG_AIR_SPRITE, and script altSprites + real palette recoloring!)
+  const visuals = resolveActiveMoveVisuals(move, opts);
+  const activeSprite = visuals.sprite;
+  const activeSpriteOffset = visuals.spriteOffset;
 
   if (opts.showSprite && activeSprite) {
     const sprSurface = surfaceCache.getSurfaceSync(
@@ -563,10 +609,8 @@ export function renderStage(
   }
 
   // 4. Hurtbox overlay — drawn ON TOP of character sprite at 1x world scale so it is always visible!
-  const activeHurtboxSpr =
-    opts.useAirSprite && move.airHurtboxSprite ? move.airHurtboxSprite : move.hurtboxSprite;
-  const activeHurtboxOff =
-    opts.useAirSprite && move.airHurtboxSprite ? move.airHurtboxOffset : move.hurtboxOffset;
+  const activeHurtboxSpr = visuals.hurtboxSprite;
+  const activeHurtboxOff = visuals.hurtboxOffset;
 
   if (opts.showHurtbox) {
     if (activeHurtboxSpr) {
@@ -577,8 +621,7 @@ export function renderStage(
       );
       if (hurtSurface) {
         const off = activeHurtboxOff ?? [activeHurtboxSpr.frameW / 2, activeHurtboxSpr.frameH];
-        const hFrame =
-          move.hurtboxIsFallback && !(opts.useAirSprite && move.airHurtboxSprite) ? 0 : sprFrameIdx;
+        const hFrame = move.hurtboxIsFallback && !visuals.usesCustomHurtbox ? 0 : sprFrameIdx;
         ctx.save();
         ctx.globalAlpha = opts.showSprite ? 0.45 : 0.78;
         drawSpriteFrame(ctx, hurtSurface, activeHurtboxSpr, hFrame, off, 1);

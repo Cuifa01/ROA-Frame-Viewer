@@ -78,6 +78,7 @@ interface ScopeFrame {
 
 export class GmlVM {
   public instanceVars: Map<string, GmlValue> = new Map();
+  public lockedVars: Map<string, GmlValue> = new Map();
   public globalVars: Map<string, GmlValue> = new Map();
   public enums: Map<string, Record<string, number>> = new Map();
   public defines: Map<string, { params: string[]; body: Stmt[] }> = new Map();
@@ -112,7 +113,14 @@ export class GmlVM {
     this.instanceVars.set(name, value);
   }
 
+  /** Locks an instance variable to a fixed value (used for multi-form/Stand branch evaluation). */
+  public lockVar(name: string, value: GmlValue): void {
+    this.lockedVars.set(name, value);
+    this.instanceVars.set(name, value);
+  }
+
   public getVar(name: string): GmlValue {
+    if (this.lockedVars.has(name)) return this.lockedVars.get(name);
     if (this.instanceVars.has(name)) return this.instanceVars.get(name);
     if (Object.prototype.hasOwnProperty.call(ALL_ROA_CONSTANTS, name)) {
       return ALL_ROA_CONSTANTS[name];
@@ -537,6 +545,7 @@ export class GmlVM {
       }
     }
     if (frame.locals.has(name)) return frame.locals.get(name);
+    if (this.lockedVars.has(name)) return this.lockedVars.get(name);
     if (this.instanceVars.has(name)) return this.instanceVars.get(name);
     if (this.enums.has(name)) return this.enums.get(name);
     if (Object.prototype.hasOwnProperty.call(ALL_ROA_CONSTANTS, name)) {
@@ -552,7 +561,7 @@ export class GmlVM {
     if (target.kind === 'ident') {
       if (frame.locals.has(target.name)) {
         frame.locals.set(target.name, value);
-      } else {
+      } else if (!this.lockedVars.has(target.name)) {
         this.instanceVars.set(target.name, value);
       }
       return;
@@ -563,7 +572,9 @@ export class GmlVM {
         return;
       }
       if (target.object.kind === 'ident' && (target.object.name === 'self' || target.object.name === 'id')) {
-        this.instanceVars.set(target.property, value);
+        if (!this.lockedVars.has(target.property)) {
+          this.instanceVars.set(target.property, value);
+        }
         return;
       }
       const obj = this.evalExpr(target.object, frame);
@@ -917,15 +928,18 @@ export class GmlVM {
     // Reflection & script_execute
     b.set('variable_instance_exists', (a) => {
       const key = String(a[1] ?? '');
-      return this.instanceVars.has(key) ? 1 : 0;
+      return this.lockedVars.has(key) || this.instanceVars.has(key) ? 1 : 0;
     });
     b.set('variable_instance_get', (a) => {
       const key = String(a[1] ?? '');
+      if (this.lockedVars.has(key)) return this.lockedVars.get(key) ?? 0;
       return this.instanceVars.get(key) ?? 0;
     });
     b.set('variable_instance_set', (a) => {
       const key = String(a[1] ?? '');
-      this.instanceVars.set(key, a[2]);
+      if (!this.lockedVars.has(key)) {
+        this.instanceVars.set(key, a[2]);
+      }
       return 0;
     });
     b.set('script_execute', (a) => {

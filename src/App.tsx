@@ -64,6 +64,7 @@ const DEFAULT_RENDER_OPTS: StageRenderOptions = {
   whiffMode: false,
   showBranchWindows: false,
   useAirSprite: false,
+  activeAltSpriteId: null,
   showDummy: false,
   dummyPreset: 'zetterburn',
   dummyPose: 'idle',
@@ -139,6 +140,7 @@ const ViewerWorkspace: React.FC = () => {
   const [mods, setMods] = useState<RoAMod[]>([]);
   const [cachedMetas, setCachedMetas] = useState<CachedImportedModMeta[]>([]);
   const [activeModId, setActiveModId] = useState<string | null>(null);
+  const [activeFormId, setActiveFormId] = useState<string>('default');
   const [selectedMoveId, setSelectedMoveId] = useState<string | null>(null);
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(true);
@@ -335,9 +337,26 @@ const ViewerWorkspace: React.FC = () => {
     [mods, activeModId],
   );
 
+  const activeForm = useMemo(() => {
+    if (!activeMod?.forms?.length) return null;
+    return activeMod.forms.find((f) => f.id === activeFormId) ?? activeMod.forms[0];
+  }, [activeMod, activeFormId]);
+
+  const activeModView = useMemo(() => {
+    if (!activeMod || !activeForm) return activeMod;
+    return {
+      ...activeMod,
+      moves: activeForm.moves,
+      stats: activeForm.stats,
+    };
+  }, [activeMod, activeForm]);
+
   const activeMove = useMemo(
-    () => activeMod?.moves.find((mv) => mv.id === selectedMoveId) ?? activeMod?.moves[0] ?? null,
-    [activeMod, selectedMoveId],
+    () =>
+      activeModView?.moves.find((mv) => mv.id === selectedMoveId) ??
+      activeModView?.moves[0] ??
+      null,
+    [activeModView, selectedMoveId],
   );
 
   const totalFrames = Math.max(
@@ -384,6 +403,7 @@ const ViewerWorkspace: React.FC = () => {
         );
 
         setActiveModId(first.id);
+        setActiveFormId('default');
         setSelectedMoveId(pickPreferredMoveId(first));
         setFrame(0);
         if (first.sourceKind !== 'demo') {
@@ -395,6 +415,7 @@ const ViewerWorkspace: React.FC = () => {
           rawMask: false,
           showBranchWindows: false,
           useAirSprite: false,
+          activeAltSpriteId: null,
           hoveredHitboxIndex: null,
           selectedHitboxIndex: null,
         }));
@@ -636,6 +657,7 @@ const ViewerWorkspace: React.FC = () => {
     if (!target) return;
     surfaceCacheRef.current.clear();
     setActiveModId(target.id);
+    setActiveFormId('default');
     setSelectedMoveId(pickPreferredMoveId(target));
     setFrame(0);
     void saveLastActiveModKey(target.sourceKind === 'demo' ? null : getFavoriteKey(target));
@@ -645,6 +667,7 @@ const ViewerWorkspace: React.FC = () => {
       rawMask: false,
       showBranchWindows: false,
       useAirSprite: false,
+      activeAltSpriteId: null,
       hoveredHitboxIndex: null,
       selectedHitboxIndex: null,
     }));
@@ -678,6 +701,7 @@ const ViewerWorkspace: React.FC = () => {
       const cachedKeySet = new Set(cachedMetasRef.current.map((m) => m.storageKey));
       setMods((prev) => mergeModsWithRamCap(prev, [parsed], parsed.id, cachedKeySet));
       setActiveModId(parsed.id);
+      setActiveFormId('default');
       setSelectedMoveId(pickPreferredMoveId(parsed));
       setFrame(0);
       void saveLastActiveModKey(meta.storageKey);
@@ -687,6 +711,7 @@ const ViewerWorkspace: React.FC = () => {
         rawMask: false,
         showBranchWindows: false,
         useAirSprite: false,
+        activeAltSpriteId: null,
         hoveredHitboxIndex: null,
         selectedHitboxIndex: null,
       }));
@@ -711,6 +736,27 @@ const ViewerWorkspace: React.FC = () => {
       ...prev,
       showBranchWindows: false,
       useAirSprite: false,
+      activeAltSpriteId: null,
+      hoveredHitboxIndex: null,
+      selectedHitboxIndex: null,
+    }));
+  };
+
+  const handleSelectForm = (formId: string) => {
+    setActiveFormId(formId);
+    const targetForm = activeMod?.forms?.find((f) => f.id === formId);
+    if (activeMod && targetForm) {
+      const keepSame = selectedMoveId && targetForm.moves.some((m) => m.id === selectedMoveId);
+      if (!keepSame) {
+        setSelectedMoveId(pickPreferredMoveId({ ...activeMod, moves: targetForm.moves }));
+      }
+    }
+    setFrame(0);
+    setRenderOpts((prev) => ({
+      ...prev,
+      showBranchWindows: false,
+      useAirSprite: false,
+      activeAltSpriteId: null,
       hoveredHitboxIndex: null,
       selectedHitboxIndex: null,
     }));
@@ -874,6 +920,7 @@ const ViewerWorkspace: React.FC = () => {
       const target = firstImported as RoAMod;
       surfaceCacheRef.current.clear();
       setActiveModId(target.id);
+      setActiveFormId('default');
       setSelectedMoveId(pickPreferredMoveId(target));
       setFrame(0);
       void saveLastActiveModKey(getFavoriteKey(target));
@@ -883,6 +930,7 @@ const ViewerWorkspace: React.FC = () => {
         rawMask: false,
         showBranchWindows: false,
         useAirSprite: false,
+        activeAltSpriteId: null,
         hoveredHitboxIndex: null,
         selectedHitboxIndex: null,
       }));
@@ -985,16 +1033,16 @@ const ViewerWorkspace: React.FC = () => {
   }, []);
 
   const handleExportPng = () => {
-    if (!canvasRef.current || !activeMod || !activeMove) return;
-    exportCanvasPng(canvasRef.current, activeMod, activeMove, frame);
+    if (!canvasRef.current || !activeModView || !activeMove) return;
+    exportCanvasPng(canvasRef.current, activeModView, activeMove, frame);
     showToast(t.exportedPngToast);
   };
 
   const handleExportGif = async () => {
-    if (!activeMod || !activeMove || exportingGif) return;
+    if (!activeModView || !activeMove || exportingGif) return;
     setExportingGif(true);
     try {
-      await exportMoveGif(activeMod, activeMove, renderOpts, surfaceCacheRef.current, speed);
+      await exportMoveGif(activeModView, activeMove, renderOpts, surfaceCacheRef.current, speed);
       showToast(t.exportedGifToast);
     } catch (err) {
       showToast(
@@ -1007,8 +1055,8 @@ const ViewerWorkspace: React.FC = () => {
   };
 
   const handleCopyMarkdown = async () => {
-    if (!activeMod) return;
-    const md = generateMarkdownFrameTable(activeMod, locale);
+    if (!activeModView) return;
+    const md = generateMarkdownFrameTable(activeModView, locale);
     try {
       await navigator.clipboard.writeText(md);
       showToast(t.copiedToast);
@@ -1018,8 +1066,8 @@ const ViewerWorkspace: React.FC = () => {
   };
 
   const handleDownloadCsv = () => {
-    if (!activeMod) return;
-    downloadCsvFrameTable(activeMod);
+    if (!activeModView) return;
+    downloadCsvFrameTable(activeModView);
   };
 
   const savedCount = useMemo(() => {
@@ -1066,7 +1114,9 @@ const ViewerWorkspace: React.FC = () => {
 
       <div className="workspace-grid">
         <MoveSidebar
-          mod={activeMod}
+          mod={activeModView}
+          activeFormId={activeForm?.id ?? 'default'}
+          onSelectForm={handleSelectForm}
           selectedMoveId={activeMove?.id ?? null}
           isFavorite={activeMod ? favoriteKeys.has(getFavoriteKey(activeMod)) : false}
           onToggleFavorite={() => {
@@ -1085,7 +1135,8 @@ const ViewerWorkspace: React.FC = () => {
           />
 
           <StageCanvas
-            mod={activeMod}
+            mod={activeModView}
+            activeFormLabel={activeForm && !activeForm.isDefault ? activeForm.label : null}
             move={activeMove}
             frame={frame}
             renderOpts={renderOpts}
@@ -1120,7 +1171,7 @@ const ViewerWorkspace: React.FC = () => {
         </main>
 
         <InspectorPanel
-          mod={activeMod}
+          mod={activeModView}
           move={activeMove}
           frame={frame}
           whiffMode={renderOpts.whiffMode}
@@ -1170,7 +1221,7 @@ const ViewerWorkspace: React.FC = () => {
 
       <FrameTableModal
         open={frameTableOpen}
-        mod={activeMod}
+        mod={activeModView}
         onClose={() => setFrameTableOpen(false)}
         onSelectMove={handleSelectMove}
         onCopyMarkdown={handleCopyMarkdown}
