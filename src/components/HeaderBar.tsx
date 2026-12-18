@@ -19,6 +19,7 @@ import { useI18n } from '../i18n';
 interface HeaderBarProps {
   mods: RoAMod[];
   activeMod: RoAMod | null;
+  savedCount: number;
   libraryCount: number;
   onOpenCharLibrary: () => void;
   onImportFolder: () => void;
@@ -36,6 +37,7 @@ interface HeaderBarProps {
 export const HeaderBar: React.FC<HeaderBarProps> = ({
   mods,
   activeMod,
+  savedCount,
   libraryCount,
   onOpenCharLibrary,
   onImportFolder,
@@ -110,6 +112,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </div>
             {libraryCount > 0 ? (
               <span className="mod-switcher-count">{libraryCount}</span>
+            ) : savedCount > 1 ? (
+              <span className="mod-switcher-count">{savedCount}</span>
             ) : mods.length > 1 ? (
               <span className="mod-switcher-count">{mods.length}</span>
             ) : null}

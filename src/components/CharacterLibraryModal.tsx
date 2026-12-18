@@ -13,6 +13,7 @@ import {
 import { scoreCharacterMatch } from '../engine/charSearch';
 import type { RoAMod } from '../engine/types';
 import { useI18n } from '../i18n';
+import type { CachedImportedModMeta } from '../io/favoriteStore';
 import type { LibraryModEntry } from '../io/folderImporter';
 
 export interface BatchImportProgress {
@@ -25,6 +26,7 @@ interface CharacterLibraryModalProps {
   open: boolean;
   onClose: () => void;
   loadedMods: RoAMod[];
+  cachedMetas: CachedImportedModMeta[];
   activeModId: string | null;
   libraryName: string | null;
   libraryEntries: LibraryModEntry[];
@@ -35,13 +37,174 @@ interface CharacterLibraryModalProps {
   onImportFavoritesFile: (file: File) => void;
   batchProgress: BatchImportProgress | null;
   onSelectLoadedMod: (modId: string) => void;
-  onRemoveLoadedMod: (modId: string) => void;
+  onSelectCachedMod: (meta: CachedImportedModMeta) => void;
+  onRemoveSavedMod: (storageKey: string, modId: string) => void;
   onClearImportedMods: () => void;
   onSelectLibraryEntry: (entry: LibraryModEntry) => void;
   onBatchImportEntries: (entries: LibraryModEntry[]) => void;
   onCancelBatchImport: () => void;
   onOpenFolder: () => void;
 }
+
+type UnifiedSavedItem =
+  | {
+      kind: 'loaded';
+      storageKey: string;
+      id: string;
+      numericId: string | null;
+      name: string;
+      author: string;
+      description: string;
+      attacksExtracted: number;
+      isDemo: boolean;
+      finished: boolean;
+      mod: RoAMod;
+    }
+  | {
+      kind: 'cached';
+      storageKey: string;
+      id: string;
+      numericId: string | null;
+      name: string;
+      author: string;
+      description: string;
+      attacksExtracted: number;
+      isDemo: boolean;
+      finished: boolean;
+      meta: CachedImportedModMeta;
+    };
+
+const LazySavedCard: React.FC<{
+  item: UnifiedSavedItem;
+  isCurrent: boolean;
+  isFavorite: boolean;
+  onSelect: () => void;
+  onToggleFavorite: () => void;
+  onRemove: () => void;
+}> = ({ item, isCurrent, isFavorite, onSelect, onToggleFavorite, onRemove }) => {
+  const { t } = useI18n();
+  const [cachedThumbUrl, setCachedThumbUrl] = useState<string | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (item.kind !== 'cached' || !item.meta.thumbBytes || item.meta.thumbBytes.byteLength === 0) {
+      setCachedThumbUrl(null);
+      return;
+    }
+    const bytes = item.meta.thumbBytes;
+    let active = true;
+    let createdUrl: string | null = null;
+    const el = cardRef.current;
+
+    const createThumb = () => {
+      if (!active || createdUrl) return;
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      createdUrl = URL.createObjectURL(new Blob([copy], { type: 'image/png' }));
+      setCachedThumbUrl(createdUrl);
+    };
+
+    if (el && typeof IntersectionObserver !== 'undefined') {
+      const obs = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((it) => it.isIntersecting)) {
+            obs.disconnect();
+            createThumb();
+          }
+        },
+        { rootMargin: '140px' },
+      );
+      obs.observe(el);
+      return () => {
+        active = false;
+        obs.disconnect();
+        if (createdUrl) URL.revokeObjectURL(createdUrl);
+      };
+    }
+
+    createThumb();
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [item]);
+
+  const thumbUrl =
+    item.kind === 'loaded' ? item.mod.iconUrl || item.mod.portraitUrl || null : cachedThumbUrl;
+
+  return (
+    <div
+      ref={cardRef}
+      className={`char-lib-card ${isCurrent ? 'current' : 'loaded'}`}
+      onClick={onSelect}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect();
+        }
+      }}
+    >
+      {thumbUrl ? (
+        <img className="char-lib-thumb" src={thumbUrl} alt={item.name} />
+      ) : (
+        <div className="char-lib-thumb placeholder">{item.name.slice(0, 2).toUpperCase()}</div>
+      )}
+
+      <div className="char-lib-info">
+        <div className="char-lib-name-row">
+          <span className="char-lib-name" title={item.name}>
+            {item.name}
+          </span>
+          {isCurrent && <span className="lib-badge crimson">{t.library.currentTag}</span>}
+          {item.isDemo && <span className="lib-badge muted">{t.library.demoTag}</span>}
+          {!item.isDemo && !item.finished && (
+            <span className="lib-badge amber">{t.library.wipTag}</span>
+          )}
+        </div>
+        <div className="char-lib-id-row">
+          <code className="char-lib-id">
+            {item.numericId ? `ID: ${item.numericId}` : item.id}
+          </code>
+          <span className="char-lib-author">
+            {item.attacksExtracted > 0 ? `· ${item.attacksExtracted} atk` : ''}
+            {item.author ? ` · ${item.author}` : ''}
+          </span>
+        </div>
+      </div>
+
+      <div className="card-right-actions">
+        <button
+          type="button"
+          className={`star-btn ${isFavorite ? 'starred' : ''}`}
+          title={isFavorite ? t.library.favoriteRemove : t.library.favoriteAdd}
+          aria-label={isFavorite ? t.library.favoriteRemove : t.library.favoriteAdd}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleFavorite();
+          }}
+        >
+          <Star size={14} fill={isFavorite ? 'currentColor' : 'none'} />
+        </button>
+        {!item.isDemo && (
+          <button
+            type="button"
+            className="card-remove-btn"
+            title={t.library.removeLoadedTip}
+            aria-label={t.library.removeLoadedTip}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRemove();
+            }}
+          >
+            <X size={13} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
 
 const LazyLibraryCard: React.FC<{
   entry: LibraryModEntry;
@@ -194,6 +357,7 @@ export const CharacterLibraryModal: React.FC<CharacterLibraryModalProps> = ({
   open,
   onClose,
   loadedMods,
+  cachedMetas,
   activeModId,
   libraryName,
   libraryEntries,
@@ -204,7 +368,8 @@ export const CharacterLibraryModal: React.FC<CharacterLibraryModalProps> = ({
   onImportFavoritesFile,
   batchProgress,
   onSelectLoadedMod,
-  onRemoveLoadedMod,
+  onSelectCachedMod,
+  onRemoveSavedMod,
   onClearImportedMods,
   onSelectLibraryEntry,
   onBatchImportEntries,
@@ -234,7 +399,61 @@ export const CharacterLibraryModal: React.FC<CharacterLibraryModalProps> = ({
     setVisibleLimit(120);
   }, [search, onlyChars, onlyFavorites, tab]);
 
-  const loadedIds = useMemo(() => new Set(loadedMods.map((m) => m.id)), [loadedMods]);
+  // Unified list of all in-RAM loaded characters + IndexedDB lazy-cached characters
+  const unifiedSavedItems = useMemo<UnifiedSavedItem[]>(() => {
+    const out: UnifiedSavedItem[] = [];
+    const seenKeys = new Set<string>();
+    const seenIds = new Set<string>();
+
+    for (const m of loadedMods) {
+      const storageKey = getFavoriteKey(m);
+      seenKeys.add(storageKey);
+      seenIds.add(m.id);
+      out.push({
+        kind: 'loaded',
+        storageKey,
+        id: m.id,
+        numericId: m.numericId,
+        name: m.name,
+        author: m.author,
+        description: m.description,
+        attacksExtracted: m.parseStats.attacksExtracted,
+        isDemo: m.sourceKind === 'demo',
+        finished: true,
+        mod: m,
+      });
+    }
+
+    for (const meta of cachedMetas) {
+      if (seenKeys.has(meta.storageKey) || seenIds.has(meta.id)) continue;
+      seenKeys.add(meta.storageKey);
+      seenIds.add(meta.id);
+      out.push({
+        kind: 'cached',
+        storageKey: meta.storageKey,
+        id: meta.id,
+        numericId: meta.numericId,
+        name: meta.name,
+        author: meta.author,
+        description: meta.description,
+        attacksExtracted: meta.attacksExtracted,
+        isDemo: false,
+        finished: meta.finished,
+        meta,
+      });
+    }
+
+    return out;
+  }, [loadedMods, cachedMetas, getFavoriteKey]);
+
+  const savedIdOrKeySet = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of unifiedSavedItems) {
+      set.add(item.id);
+      set.add(item.storageKey);
+    }
+    return set;
+  }, [unifiedSavedItems]);
 
   const filteredLibrary = useMemo(() => {
     const kw = search.trim();
@@ -246,8 +465,6 @@ export const CharacterLibraryModal: React.FC<CharacterLibraryModalProps> = ({
       if (sc <= 0) continue;
       scored.push({ item: e, score: sc });
     }
-    // When searching, rank by relevance score (favorites slightly boosted);
-    // when not searching, pin favorites at top and sort alphabetically by character name.
     scored.sort((a, b) => {
       const fa = favoriteKeys.has(getFavoriteKey(a.item)) ? 1 : 0;
       const fb = favoriteKeys.has(getFavoriteKey(b.item)) ? 1 : 0;
@@ -259,24 +476,28 @@ export const CharacterLibraryModal: React.FC<CharacterLibraryModalProps> = ({
     return scored.map((s) => s.item);
   }, [libraryEntries, search, onlyChars, onlyFavorites, favoriteKeys, getFavoriteKey]);
 
-  const filteredLoaded = useMemo(() => {
+  const filteredSaved = useMemo(() => {
     const kw = search.trim();
-    const scored: Array<{ item: RoAMod; score: number }> = [];
-    for (const m of loadedMods) {
-      if (onlyFavorites && !favoriteKeys.has(getFavoriteKey(m))) continue;
-      const sc = kw ? scoreCharacterMatch(m, kw) : 1;
+    const scored: Array<{ item: UnifiedSavedItem; score: number; order: number }> = [];
+    for (let i = 0; i < unifiedSavedItems.length; i++) {
+      const item = unifiedSavedItems[i];
+      if (onlyFavorites && !favoriteKeys.has(item.storageKey)) continue;
+      const sc = kw ? scoreCharacterMatch(item, kw) : 1;
       if (sc <= 0) continue;
-      scored.push({ item: m, score: sc });
+      scored.push({ item, score: sc, order: i });
     }
     scored.sort((a, b) => {
-      const fa = favoriteKeys.has(getFavoriteKey(a.item)) ? 1 : 0;
-      const fb = favoriteKeys.has(getFavoriteKey(b.item)) ? 1 : 0;
+      // Pin active & favorites cleanly; keep demo below user-imported characters when not searching
+      const fa = favoriteKeys.has(a.item.storageKey) ? 1 : 0;
+      const fb = favoriteKeys.has(b.item.storageKey) ? 1 : 0;
       if (!kw && fa !== fb) return fb - fa;
       if (kw && a.score !== b.score) return b.score - a.score;
-      return fb - fa;
+      if (fa !== fb) return fb - fa;
+      if (!kw && a.item.isDemo !== b.item.isDemo) return a.item.isDemo ? 1 : -1;
+      return a.order - b.order;
     });
     return scored.map((s) => s.item);
-  }, [loadedMods, search, onlyFavorites, favoriteKeys, getFavoriteKey]);
+  }, [unifiedSavedItems, search, onlyFavorites, favoriteKeys]);
 
   if (!open) return null;
 
@@ -287,10 +508,14 @@ export const CharacterLibraryModal: React.FC<CharacterLibraryModalProps> = ({
       ? libraryEntries.filter(
           (e) => (!onlyChars || e.modType === 0) && favoriteKeys.has(getFavoriteKey(e)),
         ).length
-      : loadedMods.filter((m) => favoriteKeys.has(getFavoriteKey(m))).length;
-  const unloadedFiltered = filteredLibrary.filter((e) => !loadedIds.has(e.id));
+      : unifiedSavedItems.filter((item) => favoriteKeys.has(item.storageKey)).length;
+
+  const isEntryAlreadySaved = (e: LibraryModEntry) =>
+    savedIdOrKeySet.has(e.id) || savedIdOrKeySet.has(getFavoriteKey(e));
+
+  const unloadedFiltered = filteredLibrary.filter((e) => !isEntryAlreadySaved(e));
   const selectedEntries = filteredLibrary.filter((e) => selectedIds.has(e.id));
-  const hasNonDemoLoaded = loadedMods.some((m) => m.sourceKind !== 'demo');
+  const hasNonDemoSaved = unifiedSavedItems.some((item) => !item.isDemo);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -313,6 +538,8 @@ export const CharacterLibraryModal: React.FC<CharacterLibraryModalProps> = ({
     batchProgress && batchProgress.total > 0
       ? Math.round((batchProgress.done / batchProgress.total) * 100)
       : 0;
+
+  const currentTabListLength = tab === 'library' ? filteredLibrary.length : filteredSaved.length;
 
   return (
     <div className="modal-backdrop" onClick={() => !isBatchRunning && onClose()}>
@@ -405,7 +632,7 @@ export const CharacterLibraryModal: React.FC<CharacterLibraryModalProps> = ({
               onClick={() => setTab('loaded')}
             >
               {t.library.tabLoaded}
-              <span className="cat-count">{loadedMods.length}</span>
+              <span className="cat-count">{unifiedSavedItems.length}</span>
             </button>
             <button
               className={`cat-pill fav-pill ${onlyFavorites ? 'active' : ''}`}
@@ -434,7 +661,7 @@ export const CharacterLibraryModal: React.FC<CharacterLibraryModalProps> = ({
             </div>
           )}
 
-          {tab === 'loaded' && hasNonDemoLoaded && (
+          {tab === 'loaded' && hasNonDemoSaved && (
             <button
               className="btn btn-xs"
               style={{ marginLeft: 'auto' }}
@@ -522,102 +749,49 @@ export const CharacterLibraryModal: React.FC<CharacterLibraryModalProps> = ({
             const el = e.currentTarget;
             if (el.scrollTop + el.clientHeight >= el.scrollHeight - 240) {
               setVisibleLimit((prev) =>
-                prev < filteredLibrary.length ? prev + 120 : prev,
+                prev < currentTabListLength ? prev + 120 : prev,
               );
             }
           }}
         >
           {tab === 'loaded' ? (
-            filteredLoaded.length === 0 ? (
+            filteredSaved.length === 0 ? (
               <div className="empty-hint">
                 {onlyFavorites ? t.library.noFavoritesHint : t.library.emptyLibraryHint}
               </div>
             ) : (
-            <div className="char-lib-grid">
-              {filteredLoaded.map((m) => {
-                const favKey = getFavoriteKey(m);
-                const isFav = favoriteKeys.has(favKey);
-                return (
-                <div
-                  key={m.id}
-                  className={`char-lib-card ${m.id === activeModId ? 'current' : 'loaded'}`}
-                  onClick={() => {
-                    onSelectLoadedMod(m.id);
-                    onClose();
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onSelectLoadedMod(m.id);
-                      onClose();
-                    }
-                  }}
-                >
-                  {m.iconUrl || m.portraitUrl ? (
-                    <img
-                      className="char-lib-thumb"
-                      src={m.iconUrl || m.portraitUrl || ''}
-                      alt={m.name}
-                    />
-                  ) : (
-                    <div className="char-lib-thumb placeholder">
-                      {m.name.slice(0, 2).toUpperCase()}
-                    </div>
-                  )}
-                  <div className="char-lib-info">
-                    <div className="char-lib-name-row">
-                      <span className="char-lib-name" title={m.name}>
-                        {m.name}
-                      </span>
-                      {m.id === activeModId && (
-                        <span className="lib-badge crimson">{t.library.currentTag}</span>
-                      )}
-                      {m.sourceKind === 'demo' && (
-                        <span className="lib-badge muted">{t.library.demoTag}</span>
-                      )}
-                    </div>
-                    <div className="char-lib-id-row">
-                      <code className="char-lib-id">
-                        {m.numericId ? `ID: ${m.numericId}` : m.id}
-                      </code>
-                      <span className="char-lib-author">
-                        · {m.parseStats.attacksExtracted} atk
-                        {m.author ? ` · ${m.author}` : ''}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="card-right-actions">
-                    <button
-                      type="button"
-                      className={`star-btn ${isFav ? 'starred' : ''}`}
-                      title={isFav ? t.library.favoriteRemove : t.library.favoriteAdd}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleFavorite(favKey);
+              <>
+                <div className="char-lib-grid">
+                  {filteredSaved.slice(0, visibleLimit).map((item) => (
+                    <LazySavedCard
+                      key={`${item.kind}:${item.storageKey}:${item.id}`}
+                      item={item}
+                      isCurrent={item.id === activeModId}
+                      isFavorite={favoriteKeys.has(item.storageKey)}
+                      onSelect={() => {
+                        if (item.kind === 'loaded') {
+                          onSelectLoadedMod(item.id);
+                        } else {
+                          onSelectCachedMod(item.meta);
+                        }
+                        onClose();
                       }}
-                    >
-                      <Star size={14} fill={isFav ? 'currentColor' : 'none'} />
-                    </button>
-                    {m.sourceKind !== 'demo' && (
-                      <button
-                        type="button"
-                        className="card-remove-btn"
-                        title={t.library.removeLoadedTip}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onRemoveLoadedMod(m.id);
-                        }}
-                      >
-                        <X size={13} />
-                      </button>
-                    )}
-                  </div>
+                      onToggleFavorite={() => onToggleFavorite(item.storageKey)}
+                      onRemove={() => onRemoveSavedMod(item.storageKey, item.id)}
+                    />
+                  ))}
                 </div>
-                );
-              })}
-            </div>
+                {filteredSaved.length > visibleLimit && (
+                  <div className="char-lib-more">
+                    <button
+                      className="btn"
+                      onClick={() => setVisibleLimit((v) => v + 180)}
+                    >
+                      {t.library.showingCount} {visibleLimit} / {filteredSaved.length} — +180
+                    </button>
+                  </div>
+                )}
+              </>
             )
           ) : filteredLibrary.length === 0 ? (
             <div className="empty-hint">
@@ -633,7 +807,7 @@ export const CharacterLibraryModal: React.FC<CharacterLibraryModalProps> = ({
                       key={entry.id}
                       entry={entry}
                       isCurrent={entry.id === activeModId}
-                      isLoaded={loadedIds.has(entry.id)}
+                      isLoaded={isEntryAlreadySaved(entry)}
                       isChecked={selectedIds.has(entry.id)}
                       isFavorite={favoriteKeys.has(favKey)}
                       disabled={isBatchRunning}

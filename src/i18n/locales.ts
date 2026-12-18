@@ -208,6 +208,9 @@ export interface Translations {
     importFavs: string;
     importedFavsToast: string;
     restoredFavsToast: string;
+    restoredSavedToast: string;
+    cacheQuotaToast: string;
+    cachedTag: string;
   };
   hud: {
     frame: string;
@@ -397,7 +400,7 @@ export const LOCALES: Record<Locale, Translations> = {
       subtitle: '按角色名、作者或数字 ID 快速检索；可直接选择 Steam 创意工坊 383980 目录按需加载',
       searchPlaceholder: '搜索角色名、作者或数字 ID...',
       tabLibrary: '目录角色库',
-      tabLoaded: '已加载角色',
+      tabLoaded: '已导入角色',
       onlyChars: '仅显示角色',
       allTypes: '全部类型',
       openLibraryBtn: '选择角色/创意工坊目录',
@@ -433,6 +436,9 @@ export const LOCALES: Record<Locale, Translations> = {
       importFavs: '导入收藏',
       importedFavsToast: '已导入收藏记录：',
       restoredFavsToast: '已自动恢复上次收藏的角色：',
+      restoredSavedToast: '已保留上次导入的角色（启动仅加载当前角色）：',
+      cacheQuotaToast: '浏览器本地缓存空间已满，其余角色仅在本次打开期间保留',
+      cachedTag: '已缓存',
     },
     hud: {
       frame: '帧',
@@ -620,7 +626,7 @@ export const LOCALES: Record<Locale, Translations> = {
       subtitle: 'Search by character name, author, or numeric Workshop ID — open your Steam 383980 folder to browse on demand',
       searchPlaceholder: 'Search character name, author, or ID...',
       tabLibrary: 'Folder Library',
-      tabLoaded: 'Loaded',
+      tabLoaded: 'Imported',
       onlyChars: 'Characters Only',
       allTypes: 'All Types',
       openLibraryBtn: 'Open Folder / Workshop Dir',
@@ -656,6 +662,9 @@ export const LOCALES: Record<Locale, Translations> = {
       importFavs: 'Import ★',
       importedFavsToast: 'Imported favorite IDs: ',
       restoredFavsToast: 'Auto-restored cached favorite characters: ',
+      restoredSavedToast: 'Restored saved characters (lazy-loaded on click): ',
+      cacheQuotaToast: 'Browser local cache quota reached; remaining characters stay in memory for this session',
+      cachedTag: 'Cached',
     },
     hud: {
       frame: 'Frame',

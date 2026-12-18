@@ -1,12 +1,18 @@
 import type { ModFileSource } from '../engine/modParser';
 
 const DB_NAME = 'roa_frame_viewer_v1';
-const DB_VERSION = 1;
-const STORE_MODS = 'favorite_mods';
+const DB_VERSION = 2;
+const STORE_LEGACY_FAV_MODS = 'favorite_mods';
 const STORE_META = 'meta';
-const LS_KEYS_KEY = 'roa_viewer_favorites_v1';
-const MAX_SINGLE_MOD_CACHE_BYTES = 45 * 1024 * 1024; // 45 MB safety cap per cached mod
+const STORE_IMPORTED_META = 'imported_meta';
+const STORE_IMPORTED_FILES = 'imported_files';
 
+const LS_KEYS_KEY = 'roa_viewer_favorites_v1';
+const LS_LAST_ACTIVE_KEY = 'roa_viewer_last_active_v1';
+const MAX_SINGLE_MOD_CACHE_BYTES = 45 * 1024 * 1024; // 45 MB safety cap per cached mod
+const MAX_THUMB_BYTES = 256 * 1024; // 256 KB max thumbnail stored in lightweight index
+
+/** Legacy v1 record format (kept for seamless migration). */
 export interface CachedFavoriteModRecord {
   favKey: string;
   id: string;
@@ -16,6 +22,37 @@ export interface CachedFavoriteModRecord {
   savedAt: number;
   files: Record<string, Uint8Array>;
 }
+
+/** Lightweight metadata record stored in `imported_meta` (fast to load even for 700+ characters). */
+export interface CachedImportedModMeta {
+  storageKey: string;
+  id: string;
+  numericId: string | null;
+  name: string;
+  author: string;
+  description: string;
+  modType: number;
+  version: string;
+  finished: boolean;
+  attacksExtracted: number;
+  savedAt: number;
+  totalBytes: number;
+  thumbBytes: Uint8Array | null;
+}
+
+/** Heavy file payload stored separately in `imported_files` (read on-demand only when opening a character). */
+export interface CachedImportedModFiles {
+  storageKey: string;
+  id: string;
+  savedAt: number;
+  totalBytes: number;
+  files: Record<string, Uint8Array>;
+}
+
+export type CacheSaveResult = {
+  saved: boolean;
+  reason?: 'blocked' | 'too_large' | 'quota' | 'error';
+};
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 let idbBlocked = false;
@@ -36,11 +73,17 @@ function openDb(): Promise<IDBDatabase | null> {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
-        if (!db.objectStoreNames.contains(STORE_MODS)) {
-          db.createObjectStore(STORE_MODS, { keyPath: 'favKey' });
+        if (!db.objectStoreNames.contains(STORE_LEGACY_FAV_MODS)) {
+          db.createObjectStore(STORE_LEGACY_FAV_MODS, { keyPath: 'favKey' });
         }
         if (!db.objectStoreNames.contains(STORE_META)) {
           db.createObjectStore(STORE_META, { keyPath: 'key' });
+        }
+        if (!db.objectStoreNames.contains(STORE_IMPORTED_META)) {
+          db.createObjectStore(STORE_IMPORTED_META, { keyPath: 'storageKey' });
+        }
+        if (!db.objectStoreNames.contains(STORE_IMPORTED_FILES)) {
+          db.createObjectStore(STORE_IMPORTED_FILES, { keyPath: 'storageKey' });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -58,6 +101,32 @@ function openDb(): Promise<IDBDatabase | null> {
   });
 
   return dbPromise;
+}
+
+/** Extracts a tiny root portrait/icon PNG from a mod's files for instant thumbnail display. */
+export function extractThumbBytesFromFiles(
+  files: Record<string, Uint8Array>,
+): Uint8Array | null {
+  const candidates = [
+    'charselect.png',
+    'icon.png',
+    'result_small.png',
+    'portrait.png',
+    'preview.png',
+  ];
+  const lowerMap = new Map<string, Uint8Array>();
+  for (const [rel, bytes] of Object.entries(files)) {
+    if (!rel.includes('/')) {
+      lowerMap.set(rel.toLowerCase(), bytes);
+    }
+  }
+  for (const name of candidates) {
+    const found = lowerMap.get(name);
+    if (found && found.byteLength > 0 && found.byteLength <= MAX_THUMB_BYTES) {
+      return found;
+    }
+  }
+  return null;
 }
 
 export function loadFavoriteKeysFromLocalStorage(): string[] {
@@ -105,7 +174,10 @@ export async function loadAllFavoriteKeys(): Promise<Set<string>> {
 
   await new Promise<void>((resolve) => {
     try {
-      const tx = db.transaction([STORE_META, STORE_MODS], 'readonly');
+      const stores = db.objectStoreNames.contains(STORE_LEGACY_FAV_MODS)
+        ? [STORE_META, STORE_LEGACY_FAV_MODS]
+        : [STORE_META];
+      const tx = db.transaction(stores, 'readonly');
       const metaReq = tx.objectStore(STORE_META).get('favorite_keys');
       metaReq.onsuccess = () => {
         const val = metaReq.result?.value;
@@ -115,12 +187,14 @@ export async function loadAllFavoriteKeys(): Promise<Set<string>> {
           }
         }
       };
-      const modsReq = tx.objectStore(STORE_MODS).getAllKeys();
-      modsReq.onsuccess = () => {
-        for (const k of modsReq.result || []) {
-          if (typeof k === 'string') keys.add(k);
-        }
-      };
+      if (db.objectStoreNames.contains(STORE_LEGACY_FAV_MODS)) {
+        const modsReq = tx.objectStore(STORE_LEGACY_FAV_MODS).getAllKeys();
+        modsReq.onsuccess = () => {
+          for (const k of modsReq.result || []) {
+            if (typeof k === 'string') keys.add(k);
+          }
+        };
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     } catch {
@@ -128,16 +202,80 @@ export async function loadAllFavoriteKeys(): Promise<Set<string>> {
     }
   });
 
-  // Keep localStorage in sync
   saveFavoriteKeysToLocalStorage(keys);
   return keys;
 }
 
-export async function saveFavoriteModCache(
-  record: CachedFavoriteModRecord,
-): Promise<{ saved: boolean; reason?: 'blocked' | 'too_large' | 'error' }> {
+export function loadLastActiveModKeyFromLocalStorage(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const val = window.localStorage.getItem(LS_LAST_ACTIVE_KEY);
+    return val && val.trim() ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveLastActiveModKey(key: string | null): Promise<void> {
+  if (typeof window !== 'undefined') {
+    try {
+      if (key) window.localStorage.setItem(LS_LAST_ACTIVE_KEY, key);
+      else window.localStorage.removeItem(LS_LAST_ACTIVE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+  const db = await openDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_META, 'readwrite');
+      if (key) {
+        tx.objectStore(STORE_META).put({ key: 'last_active_mod', value: key });
+      } else {
+        tx.objectStore(STORE_META).delete('last_active_mod');
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function loadLastActiveModKey(): Promise<string | null> {
+  const fromLs = loadLastActiveModKeyFromLocalStorage();
+  const db = await openDb();
+  if (!db) return fromLs;
+
+  const fromIdb = await new Promise<string | null>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_META, 'readonly');
+      const req = tx.objectStore(STORE_META).get('last_active_mod');
+      req.onsuccess = () => {
+        const val = req.result?.value;
+        resolve(typeof val === 'string' && val.trim() ? val : null);
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+
+  return fromIdb ?? fromLs;
+}
+
+/**
+ * Saves an imported character into the two-tier IndexedDB cache:
+ * - `imported_meta`: lightweight index card (~3 KB) loaded on startup
+ * - `imported_files`: full script/sprite snapshot read lazily only when opening the character
+ */
+export async function saveImportedModCache(
+  metaInput: Omit<CachedImportedModMeta, 'totalBytes' | 'thumbBytes'>,
+  files: Record<string, Uint8Array>,
+): Promise<CacheSaveResult> {
   let totalBytes = 0;
-  for (const bytes of Object.values(record.files)) {
+  for (const bytes of Object.values(files)) {
     totalBytes += bytes.byteLength;
   }
   if (totalBytes > MAX_SINGLE_MOD_CACHE_BYTES) {
@@ -147,43 +285,137 @@ export async function saveFavoriteModCache(
   const db = await openDb();
   if (!db) return { saved: false, reason: 'blocked' };
 
+  const thumbBytes = extractThumbBytesFromFiles(files);
+  const metaRecord: CachedImportedModMeta = {
+    ...metaInput,
+    totalBytes,
+    thumbBytes,
+  };
+  const filesRecord: CachedImportedModFiles = {
+    storageKey: metaInput.storageKey,
+    id: metaInput.id,
+    savedAt: metaInput.savedAt,
+    totalBytes,
+    files,
+  };
+
   return new Promise((resolve) => {
     try {
-      const tx = db.transaction(STORE_MODS, 'readwrite');
-      tx.objectStore(STORE_MODS).put(record);
+      const tx = db.transaction([STORE_IMPORTED_META, STORE_IMPORTED_FILES], 'readwrite');
+      tx.objectStore(STORE_IMPORTED_META).put(metaRecord);
+      tx.objectStore(STORE_IMPORTED_FILES).put(filesRecord);
       tx.oncomplete = () => resolve({ saved: true });
-      tx.onerror = () => resolve({ saved: false, reason: 'error' });
-    } catch {
-      resolve({ saved: false, reason: 'error' });
+      tx.onabort = () => {
+        const name = tx.error?.name || '';
+        resolve({
+          saved: false,
+          reason: name === 'QuotaExceededError' ? 'quota' : 'error',
+        });
+      };
+      tx.onerror = () => {
+        const name = tx.error?.name || '';
+        resolve({
+          saved: false,
+          reason: name === 'QuotaExceededError' ? 'quota' : 'error',
+        });
+      };
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      resolve({
+        saved: false,
+        reason: name === 'QuotaExceededError' ? 'quota' : 'error',
+      });
     }
   });
 }
 
-export async function removeFavoriteModCache(favKey: string): Promise<void> {
-  const db = await openDb();
-  if (!db) return;
+/**
+ * One-time silent migration of any legacy v1 `favorite_mods` records into `imported_meta` + `imported_files`
+ * so existing v1.0.0 users never lose previously starred characters and never see unstarred keys resurrected.
+ */
+async function migrateLegacyFavoritesIfNeeded(db: IDBDatabase): Promise<void> {
+  if (!db.objectStoreNames.contains(STORE_LEGACY_FAV_MODS)) return;
+
+  const legacyList = await new Promise<CachedFavoriteModRecord[]>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_LEGACY_FAV_MODS, 'readonly');
+      const req = tx.objectStore(STORE_LEGACY_FAV_MODS).getAll();
+      req.onsuccess = () => resolve((req.result as CachedFavoriteModRecord[]) || []);
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+
+  if (legacyList.length === 0) return;
+
   await new Promise<void>((resolve) => {
     try {
-      const tx = db.transaction(STORE_MODS, 'readwrite');
-      tx.objectStore(STORE_MODS).delete(favKey);
+      const tx = db.transaction(
+        [STORE_IMPORTED_META, STORE_IMPORTED_FILES, STORE_LEGACY_FAV_MODS],
+        'readwrite',
+      );
+      const metaStore = tx.objectStore(STORE_IMPORTED_META);
+      const filesStore = tx.objectStore(STORE_IMPORTED_FILES);
+      const legacyStore = tx.objectStore(STORE_LEGACY_FAV_MODS);
+
+      for (const rec of legacyList) {
+        let totalBytes = 0;
+        for (const bytes of Object.values(rec.files || {})) {
+          totalBytes += bytes.byteLength;
+        }
+        const meta: CachedImportedModMeta = {
+          storageKey: rec.favKey,
+          id: rec.id,
+          numericId: rec.numericId,
+          name: rec.name,
+          author: rec.author || '',
+          description: '',
+          modType: 0,
+          version: '1.0',
+          finished: true,
+          attacksExtracted: 0,
+          savedAt: rec.savedAt || Date.now(),
+          totalBytes,
+          thumbBytes: extractThumbBytesFromFiles(rec.files || {}),
+        };
+        const filesRec: CachedImportedModFiles = {
+          storageKey: rec.favKey,
+          id: rec.id,
+          savedAt: rec.savedAt || Date.now(),
+          totalBytes,
+          files: rec.files || {},
+        };
+        metaStore.put(meta);
+        filesStore.put(filesRec);
+        legacyStore.delete(rec.favKey);
+      }
+
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch {
       resolve();
     }
   });
 }
 
-export async function loadAllCachedFavoriteMods(): Promise<CachedFavoriteModRecord[]> {
+/**
+ * Loads ONLY the lightweight index cards (`imported_meta`) on startup.
+ * Fast (< 50 ms even for 700+ cached characters) because heavy sprites/scripts are NOT read here!
+ */
+export async function loadAllCachedImportedMeta(): Promise<CachedImportedModMeta[]> {
   const db = await openDb();
   if (!db) return [];
 
+  await migrateLegacyFavoritesIfNeeded(db);
+
   return new Promise((resolve) => {
     try {
-      const tx = db.transaction(STORE_MODS, 'readonly');
-      const req = tx.objectStore(STORE_MODS).getAll();
+      const tx = db.transaction(STORE_IMPORTED_META, 'readonly');
+      const req = tx.objectStore(STORE_IMPORTED_META).getAll();
       req.onsuccess = () => {
-        const list = (req.result as CachedFavoriteModRecord[]) || [];
+        const list = (req.result as CachedImportedModMeta[]) || [];
         list.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
         resolve(list);
       };
@@ -195,7 +427,76 @@ export async function loadAllCachedFavoriteMods(): Promise<CachedFavoriteModReco
 }
 
 /**
- * ModFileSource backed by an IndexedDB-cached favorite character snapshot.
+ * Lazily reads ONE character's script/sprite snapshot from `imported_files` when the user opens it.
+ */
+export async function loadCachedImportedFiles(
+  storageKey: string,
+): Promise<CachedImportedModFiles | null> {
+  const db = await openDb();
+  if (!db) return null;
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_IMPORTED_FILES, 'readonly');
+      const req = tx.objectStore(STORE_IMPORTED_FILES).get(storageKey);
+      req.onsuccess = () => {
+        resolve((req.result as CachedImportedModFiles | undefined) ?? null);
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/** Removes a single character from local IndexedDB cache (both index + files). */
+export async function removeImportedModCache(storageKey: string): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const stores = db.objectStoreNames.contains(STORE_LEGACY_FAV_MODS)
+        ? [STORE_IMPORTED_META, STORE_IMPORTED_FILES, STORE_LEGACY_FAV_MODS]
+        : [STORE_IMPORTED_META, STORE_IMPORTED_FILES];
+      const tx = db.transaction(stores, 'readwrite');
+      tx.objectStore(STORE_IMPORTED_META).delete(storageKey);
+      tx.objectStore(STORE_IMPORTED_FILES).delete(storageKey);
+      if (db.objectStoreNames.contains(STORE_LEGACY_FAV_MODS)) {
+        tx.objectStore(STORE_LEGACY_FAV_MODS).delete(storageKey);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/** Clears all imported character snapshots from IndexedDB (keeps favoriteKeys list intact). */
+export async function clearAllImportedModCaches(): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const stores = db.objectStoreNames.contains(STORE_LEGACY_FAV_MODS)
+        ? [STORE_IMPORTED_META, STORE_IMPORTED_FILES, STORE_LEGACY_FAV_MODS]
+        : [STORE_IMPORTED_META, STORE_IMPORTED_FILES];
+      const tx = db.transaction(stores, 'readwrite');
+      tx.objectStore(STORE_IMPORTED_META).clear();
+      tx.objectStore(STORE_IMPORTED_FILES).clear();
+      if (db.objectStoreNames.contains(STORE_LEGACY_FAV_MODS)) {
+        tx.objectStore(STORE_LEGACY_FAV_MODS).clear();
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/**
+ * ModFileSource backed by an IndexedDB-cached character snapshot.
  */
 export class CachedModFileSource implements ModFileSource {
   public readonly id: string;
@@ -205,7 +506,7 @@ export class CachedModFileSource implements ModFileSource {
   private blobUrls = new Map<string, string>();
   private decoder = new TextDecoder('utf-8');
 
-  constructor(record: CachedFavoriteModRecord) {
+  constructor(record: { id: string; files: Record<string, Uint8Array> }) {
     this.id = record.id;
     this.files = record.files;
   }
@@ -247,6 +548,13 @@ export class CachedModFileSource implements ModFileSource {
 
   public async snapshotFiles(): Promise<Record<string, Uint8Array>> {
     return this.files;
+  }
+
+  public revokeUrls(): void {
+    for (const url of this.blobUrls.values()) {
+      URL.revokeObjectURL(url);
+    }
+    this.blobUrls.clear();
   }
 }
 

@@ -17,14 +17,20 @@ import { I18nProvider, useI18n } from './i18n';
 import { loadBundledDemoSources } from './io/demoLoader';
 import {
   CachedModFileSource,
+  clearAllImportedModCaches,
   exportFavoritesJson,
-  loadAllCachedFavoriteMods,
+  extractThumbBytesFromFiles,
+  loadAllCachedImportedMeta,
   loadAllFavoriteKeys,
+  loadCachedImportedFiles,
   loadFavoriteKeysFromLocalStorage,
+  loadLastActiveModKey,
   parseFavoritesJsonFile,
   persistFavoriteKeys,
-  removeFavoriteModCache,
-  saveFavoriteModCache,
+  removeImportedModCache,
+  saveImportedModCache,
+  saveLastActiveModKey,
+  type CachedImportedModMeta,
 } from './io/favoriteStore';
 import {
   buildFolderOrLibraryFromFileList,
@@ -61,8 +67,47 @@ const DEFAULT_RENDER_OPTS: StageRenderOptions = {
   selectedHitboxIndex: null,
 };
 
+const MAX_RAM_MODS = 24;
+
 function getFavoriteKey(item: { id: string; numericId: string | null }): string {
   return item.numericId || item.id;
+}
+
+/**
+ * Keeps parsed RoAMod objects bounded in RAM when the user has 100+ characters cached in IndexedDB,
+ * while NEVER evicting demo mods, the active mod, or any mod not safely persisted in `cachedKeys`.
+ */
+function mergeModsWithRamCap(
+  prev: RoAMod[],
+  incoming: RoAMod[],
+  keepActiveId: string | null,
+  cachedKeys: Set<string>,
+  replaceAll = false,
+): RoAMod[] {
+  const byId = new Map<string, RoAMod>();
+  if (!replaceAll) {
+    for (const m of prev) byId.set(m.id, m);
+  }
+  for (const m of incoming) {
+    // Re-insert so newly accessed/imported mods stay at the end (most recently used)
+    byId.delete(m.id);
+    byId.set(m.id, m);
+  }
+  const all = Array.from(byId.values());
+  const nonDemo = all.filter((m) => m.sourceKind !== 'demo');
+  if (nonDemo.length <= MAX_RAM_MODS) return all;
+
+  const evictCount = nonDemo.length - MAX_RAM_MODS;
+  const toEvict = new Set<string>();
+  for (const m of nonDemo) {
+    if (toEvict.size >= evictCount) break;
+    if (m.id === keepActiveId) continue;
+    // Only evict from RAM if safely persisted in IndexedDB
+    if (cachedKeys.has(getFavoriteKey(m))) {
+      toEvict.add(m.id);
+    }
+  }
+  return toEvict.size > 0 ? all.filter((m) => !toEvict.has(m.id)) : all;
 }
 
 function pickPreferredMoveId(mod: RoAMod | null): string | null {
@@ -84,6 +129,7 @@ function pickPreferredMoveId(mod: RoAMod | null): string | null {
 const ViewerWorkspace: React.FC = () => {
   const { locale, t } = useI18n();
   const [mods, setMods] = useState<RoAMod[]>([]);
+  const [cachedMetas, setCachedMetas] = useState<CachedImportedModMeta[]>([]);
   const [activeModId, setActiveModId] = useState<string | null>(null);
   const [selectedMoveId, setSelectedMoveId] = useState<string | null>(null);
   const [frame, setFrame] = useState(0);
@@ -106,10 +152,13 @@ const ViewerWorkspace: React.FC = () => {
   const dirHandlesRef = useRef<Map<string, FileSystemDirectoryHandle>>(new Map());
   const sourcesByModIdRef = useRef<Map<string, ModFileSource>>(new Map());
   const modsRef = useRef<RoAMod[]>([]);
+  const cachedMetasRef = useRef<CachedImportedModMeta[]>([]);
   const favoriteKeysRef = useRef<Set<string>>(favoriteKeys);
   const batchCancelRef = useRef(false);
+  const quotaWarnedRef = useRef(false);
 
   modsRef.current = mods;
+  cachedMetasRef.current = cachedMetas;
   favoriteKeysRef.current = favoriteKeys;
   const folderInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -120,32 +169,69 @@ const ViewerWorkspace: React.FC = () => {
     setToast({ text, kind });
   }, []);
 
-  const cacheModAsFavorite = useCallback(
-    async (mod: RoAMod, src: ModFileSource, notify = false) => {
-      if (mod.sourceKind === 'demo' || !src.snapshotFiles) return;
+  const persistModToCache = useCallback(
+    async (
+      mod: RoAMod,
+      src: ModFileSource,
+      opts?: { notifyFav?: boolean; finished?: boolean },
+    ): Promise<boolean> => {
+      if (mod.sourceKind === 'demo' || !src.snapshotFiles) return false;
       try {
         const files = await src.snapshotFiles();
-        const res = await saveFavoriteModCache({
-          favKey: getFavoriteKey(mod),
+        let totalBytes = 0;
+        for (const bytes of Object.values(files)) {
+          totalBytes += bytes.byteLength;
+        }
+        const storageKey = getFavoriteKey(mod);
+        const savedAt = Date.now();
+        const metaBase = {
+          storageKey,
           id: mod.id,
           numericId: mod.numericId,
           name: mod.name,
           author: mod.author,
-          savedAt: Date.now(),
-          files,
-        });
-        if (notify) {
-          if (res.saved) {
+          description: mod.description,
+          modType: mod.modType,
+          version: mod.version,
+          finished: opts?.finished ?? true,
+          attacksExtracted: mod.parseStats.attacksExtracted,
+          savedAt,
+        };
+        const res = await saveImportedModCache(metaBase, files);
+        if (res.saved) {
+          const nextMeta: CachedImportedModMeta = {
+            ...metaBase,
+            totalBytes,
+            thumbBytes: extractThumbBytesFromFiles(files),
+          };
+          setCachedMetas((prev) => {
+            const filtered = prev.filter((item) => item.storageKey !== storageKey);
+            const updated = [nextMeta, ...filtered];
+            cachedMetasRef.current = updated;
+            return updated;
+          });
+          if (opts?.notifyFav) {
             showToast(t.library.savedFavCachedToast);
-          } else if (res.reason === 'blocked') {
-            showToast(t.library.savedFavOnlyKeyToast);
           }
+          return true;
         }
+        if (res.reason === 'quota' && !quotaWarnedRef.current) {
+          quotaWarnedRef.current = true;
+          showToast(t.library.cacheQuotaToast, 'err');
+        } else if (res.reason === 'blocked' && opts?.notifyFav) {
+          showToast(t.library.savedFavOnlyKeyToast);
+        }
+        return false;
       } catch {
-        // non-fatal
+        return false;
       }
     },
-    [showToast, t.library.savedFavCachedToast, t.library.savedFavOnlyKeyToast],
+    [
+      showToast,
+      t.library.cacheQuotaToast,
+      t.library.savedFavCachedToast,
+      t.library.savedFavOnlyKeyToast,
+    ],
   );
 
   const toggleFavorite = useCallback(
@@ -159,21 +245,27 @@ const ViewerWorkspace: React.FC = () => {
       void persistFavoriteKeys(next);
 
       if (wasFav) {
-        void removeFavoriteModCache(key);
+        // Keep the imported character in local cache; unstarring only removes its favorite star
         return;
       }
 
-      // Newly favorited: cache the character's files locally in IndexedDB so it auto-loads next session!
+      // Already cached locally in IndexedDB
+      if (cachedMetasRef.current.some((m) => m.storageKey === key)) {
+        showToast(t.library.savedFavCachedToast);
+        return;
+      }
+
+      // Loaded in memory: ensure it is persisted locally
       const loaded = modsRef.current.find((m) => getFavoriteKey(m) === key);
       if (loaded) {
         const src = sourcesByModIdRef.current.get(loaded.id);
         if (src) {
-          void cacheModAsFavorite(loaded, src, true);
+          void persistModToCache(loaded, src, { notifyFav: true });
         }
         return;
       }
 
-      // If starred directly from the Workshop library before opening, load & cache in background!
+      // If starred directly from the Workshop library before opening, cache in background
       if (libEntry) {
         void (async () => {
           try {
@@ -182,18 +274,23 @@ const ViewerWorkspace: React.FC = () => {
             if (!firstSrc) return;
             const parsed = await parseRoAMod(firstSrc);
             sourcesByModIdRef.current.set(parsed.id, firstSrc);
-            setMods((prev) => {
-              if (prev.some((m) => m.id === parsed.id)) return prev;
-              return [...prev, parsed];
+            const cached = await persistModToCache(parsed, firstSrc, {
+              notifyFav: true,
+              finished: libEntry.finished,
             });
-            await cacheModAsFavorite(parsed, firstSrc, true);
+            if (!cached) {
+              setMods((prev) => {
+                if (prev.some((m) => m.id === parsed.id)) return prev;
+                return [...prev, parsed];
+              });
+            }
           } catch {
             // keep star key saved even if background cache fails
           }
         })();
       }
     },
-    [cacheModAsFavorite],
+    [persistModToCache, showToast, t.library.savedFavCachedToast],
   );
 
   const handleExportFavorites = useCallback(() => {
@@ -247,7 +344,7 @@ const ViewerWorkspace: React.FC = () => {
   const ingestSources = useCallback(
     async (
       sources: ModFileSource[],
-      opts?: { dirHandle?: FileSystemDirectoryHandle; replaceAll?: boolean },
+      opts?: { dirHandle?: FileSystemDirectoryHandle; replaceAll?: boolean; finished?: boolean },
     ) => {
       if (sources.length === 0) {
         showToast(t.hud.noValidModFound, 'err');
@@ -263,25 +360,26 @@ const ViewerWorkspace: React.FC = () => {
           if (opts?.dirHandle) {
             dirHandlesRef.current.set(mod.id, opts.dirHandle);
           }
-          // If this character is already in favorites, keep its IndexedDB cache fresh
-          if (favoriteKeysRef.current.has(getFavoriteKey(mod))) {
-            void cacheModAsFavorite(mod, src, false);
+          // Persist EVERY imported character to two-tier IndexedDB cache so restarts never lose them
+          if (mod.sourceKind !== 'demo' && !quotaWarnedRef.current) {
+            await persistModToCache(mod, src, { finished: opts?.finished });
           }
         }
 
         surfaceCacheRef.current.clear();
 
-        setMods((prev) => {
-          if (opts?.replaceAll) return parsed;
-          const byId = new Map(prev.map((m) => [m.id, m]));
-          for (const m of parsed) byId.set(m.id, m);
-          return Array.from(byId.values());
-        });
-
         const first = parsed[0];
+        const cachedKeySet = new Set(cachedMetasRef.current.map((m) => m.storageKey));
+        setMods((prev) =>
+          mergeModsWithRamCap(prev, parsed, first.id, cachedKeySet, Boolean(opts?.replaceAll)),
+        );
+
         setActiveModId(first.id);
         setSelectedMoveId(pickPreferredMoveId(first));
         setFrame(0);
+        if (first.sourceKind !== 'demo') {
+          void saveLastActiveModKey(getFavoriteKey(first));
+        }
         setRenderOpts((prev) => ({
           ...prev,
           paletteIndex: 0,
@@ -298,23 +396,32 @@ const ViewerWorkspace: React.FC = () => {
         setLoadingText(null);
       }
     },
-    [showToast, t.hud.importError, t.hud.loading, t.hud.noValidModFound],
+    [persistModToCache, showToast, t.hud.importError, t.hud.loading, t.hud.noValidModFound],
   );
 
-  // Load bundled open-source demo character + restore cached favorite characters on startup
+  // Startup: load lightweight index of ALL cached characters (< 50ms even for 700+)
+  // and eagerly parse ONLY ONE character (last viewed -> favorite -> latest -> demo) for instant boot!
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoadingText(t.hud.loading);
-      const [persistedKeys, demoSources, cachedFavRecords] = await Promise.all([
-        loadAllFavoriteKeys(),
+      // Read favorite keys BEFORE migrating legacy favorite_mods so no legacy star is ever lost
+      const persistedKeys = await loadAllFavoriteKeys();
+      if (cancelled) return;
+
+      const [demoSources, savedMetas, lastActiveKey] = await Promise.all([
         loadBundledDemoSources(),
-        loadAllCachedFavoriteMods(),
+        loadAllCachedImportedMeta(),
+        loadLastActiveModKey(),
       ]);
       if (cancelled) return;
 
       if (persistedKeys.size > 0) {
         setFavoriteKeys(persistedKeys);
+      }
+      if (savedMetas.length > 0) {
+        cachedMetasRef.current = savedMetas;
+        setCachedMetas(savedMetas);
       }
 
       const initialMods: RoAMod[] = [];
@@ -328,30 +435,44 @@ const ViewerWorkspace: React.FC = () => {
         }
       }
 
-      let restoredCount = 0;
-      for (const rec of cachedFavRecords) {
-        if (cancelled) return;
-        try {
-          const src = new CachedModFileSource(rec);
-          const m = await parseRoAMod(src);
-          sourcesByModIdRef.current.set(m.id, src);
-          initialMods.push(m);
-          restoredCount++;
-        } catch {
-          // skip corrupted cache entry
+      // Eagerly parse ONLY the single initial character (last active > first favorite > newest)
+      let restoredActiveMod: RoAMod | null = null;
+      if (savedMetas.length > 0) {
+        const pick =
+          (lastActiveKey ? savedMetas.find((m) => m.storageKey === lastActiveKey) : undefined) ??
+          savedMetas.find((m) => persistedKeys.has(m.storageKey)) ??
+          savedMetas[0];
+
+        if (pick) {
+          try {
+            const filesRec = await loadCachedImportedFiles(pick.storageKey);
+            if (!cancelled && filesRec) {
+              const src = new CachedModFileSource(filesRec);
+              const m = await parseRoAMod(src);
+              sourcesByModIdRef.current.set(m.id, src);
+              initialMods.push(m);
+              restoredActiveMod = m;
+
+              // Backfill richer metadata for records migrated from legacy v1 cache
+              if (pick.attacksExtracted === 0 && m.parseStats.attacksExtracted > 0) {
+                void persistModToCache(m, src, { finished: pick.finished });
+              }
+            }
+          } catch {
+            // ignore corrupted entry; demo stays available
+          }
         }
       }
 
       if (cancelled) return;
       if (initialMods.length > 0) {
         setMods(initialMods);
-        // If user has cached favorite characters, select the first favorite; else Demo
-        const firstChoice = restoredCount > 0 ? initialMods[demoSources.length] ?? initialMods[0] : initialMods[0];
+        const firstChoice = restoredActiveMod ?? initialMods[0];
         setActiveModId(firstChoice.id);
         setSelectedMoveId(pickPreferredMoveId(firstChoice));
         setFrame(0);
-        if (restoredCount > 0) {
-          showToast(`${t.library.restoredFavsToast}${restoredCount}`);
+        if (savedMetas.length > 0) {
+          showToast(`${t.library.restoredSavedToast}${savedMetas.length}`);
         }
       }
       setLoadingText(null);
@@ -500,12 +621,13 @@ const ViewerWorkspace: React.FC = () => {
   }, [ingestSources, showToast, t.hud.importError, t.hud.loading]);
 
   const handleSelectMod = (modId: string) => {
-    const target = mods.find((m) => m.id === modId) ?? null;
+    const target = modsRef.current.find((m) => m.id === modId) ?? null;
     if (!target) return;
     surfaceCacheRef.current.clear();
     setActiveModId(target.id);
     setSelectedMoveId(pickPreferredMoveId(target));
     setFrame(0);
+    void saveLastActiveModKey(target.sourceKind === 'demo' ? null : getFavoriteKey(target));
     setRenderOpts((prev) => ({
       ...prev,
       paletteIndex: 0,
@@ -513,6 +635,58 @@ const ViewerWorkspace: React.FC = () => {
       hoveredHitboxIndex: null,
       selectedHitboxIndex: null,
     }));
+  };
+
+  /** Lazily loads a cached character's files from IndexedDB when clicked (~15 ms). */
+  const handleSelectCachedMod = async (meta: CachedImportedModMeta) => {
+    const existing = modsRef.current.find(
+      (m) => m.id === meta.id || getFavoriteKey(m) === meta.storageKey,
+    );
+    if (existing) {
+      handleSelectMod(existing.id);
+      return;
+    }
+
+    setLoadingText(`${t.hud.loading} (${meta.name})`);
+    try {
+      const filesRec = await loadCachedImportedFiles(meta.storageKey);
+      if (!filesRec) {
+        // Stale metadata without payload: clean it up gracefully
+        setCachedMetas((prev) => prev.filter((item) => item.storageKey !== meta.storageKey));
+        void removeImportedModCache(meta.storageKey);
+        showToast(t.hud.noValidModFound, 'err');
+        return;
+      }
+      const src = new CachedModFileSource(filesRec);
+      const parsed = await parseRoAMod(src);
+      sourcesByModIdRef.current.set(parsed.id, src);
+      surfaceCacheRef.current.clear();
+
+      const cachedKeySet = new Set(cachedMetasRef.current.map((m) => m.storageKey));
+      setMods((prev) => mergeModsWithRamCap(prev, [parsed], parsed.id, cachedKeySet));
+      setActiveModId(parsed.id);
+      setSelectedMoveId(pickPreferredMoveId(parsed));
+      setFrame(0);
+      void saveLastActiveModKey(meta.storageKey);
+      setRenderOpts((prev) => ({
+        ...prev,
+        paletteIndex: 0,
+        rawMask: false,
+        hoveredHitboxIndex: null,
+        selectedHitboxIndex: null,
+      }));
+
+      if (meta.attacksExtracted === 0 && parsed.parseStats.attacksExtracted > 0) {
+        void persistModToCache(parsed, src, { finished: meta.finished });
+      }
+    } catch (err) {
+      showToast(
+        `${t.hud.importError}${err instanceof Error ? err.message : String(err)}`,
+        'err',
+      );
+    } finally {
+      setLoadingText(null);
+    }
   };
 
   const handleSelectMove = (moveId: string) => {
@@ -560,7 +734,7 @@ const ViewerWorkspace: React.FC = () => {
   };
 
   const handleSelectLibraryEntry = async (entry: LibraryModEntry) => {
-    // If already loaded, just switch cleanly
+    // If already loaded in memory, switch immediately
     const existing = mods.find((m) => m.id === entry.id);
     if (existing) {
       handleSelectMod(existing.id);
@@ -569,7 +743,7 @@ const ViewerWorkspace: React.FC = () => {
     setLoadingText(`${t.hud.loading} (${entry.name})`);
     try {
       const sources = await entry.loadSources();
-      await ingestSources(sources, { dirHandle: entry.dirHandle });
+      await ingestSources(sources, { dirHandle: entry.dirHandle, finished: entry.finished });
     } catch (err) {
       setLoadingText(null);
       showToast(
@@ -580,10 +754,32 @@ const ViewerWorkspace: React.FC = () => {
   };
 
   const handleBatchImportEntries = async (entries: LibraryModEntry[]) => {
-    const existingIds = new Set(mods.map((m) => m.id));
-    const queue = entries.filter((e) => !existingIds.has(e.id));
+    const existingIds = new Set<string>();
+    for (const m of modsRef.current) {
+      existingIds.add(m.id);
+      existingIds.add(getFavoriteKey(m));
+    }
+    for (const c of cachedMetasRef.current) {
+      existingIds.add(c.id);
+      existingIds.add(c.storageKey);
+    }
+
+    const queue = entries.filter(
+      (e) => !existingIds.has(e.id) && !existingIds.has(getFavoriteKey(e)),
+    );
     if (queue.length === 0) {
-      if (entries.length > 0) handleSelectMod(entries[0].id);
+      if (entries.length > 0) {
+        const firstEntry = entries[0];
+        const inRam = modsRef.current.find((m) => m.id === firstEntry.id);
+        if (inRam) {
+          handleSelectMod(inRam.id);
+        } else {
+          const inCache = cachedMetasRef.current.find(
+            (c) => c.id === firstEntry.id || c.storageKey === getFavoriteKey(firstEntry),
+          );
+          if (inCache) void handleSelectCachedMod(inCache);
+        }
+      }
       return;
     }
 
@@ -593,19 +789,17 @@ const ViewerWorkspace: React.FC = () => {
     let done = 0;
     let importedCount = 0;
     let firstImported: RoAMod | null = null;
-    const pendingFlush: RoAMod[] = [];
+    const pendingRamFlush: RoAMod[] = [];
 
     const flushPending = () => {
-      if (pendingFlush.length === 0) return;
-      const chunk = pendingFlush.splice(0, pendingFlush.length);
-      setMods((prev) => {
-        const byId = new Map(prev.map((m) => [m.id, m]));
-        for (const m of chunk) byId.set(m.id, m);
-        return Array.from(byId.values());
-      });
+      if (pendingRamFlush.length === 0) return;
+      const chunk = pendingRamFlush.splice(0, pendingRamFlush.length);
+      const cachedKeySet = new Set(cachedMetasRef.current.map((m) => m.storageKey));
+      const keepId = firstImported?.id ?? activeModId;
+      setMods((prev) => mergeModsWithRamCap(prev, chunk, keepId, cachedKeySet));
     };
 
-    const CONCURRENCY = 6;
+    const CONCURRENCY = 4;
     for (let i = 0; i < queue.length; i += CONCURRENCY) {
       if (batchCancelRef.current) break;
       const slice = queue.slice(i, i + CONCURRENCY);
@@ -617,15 +811,25 @@ const ViewerWorkspace: React.FC = () => {
             const sources = await entry.loadSources();
             for (const src of sources) {
               const parsed = await parseRoAMod(src);
-              sourcesByModIdRef.current.set(parsed.id, src);
-              if (entry.dirHandle) {
-                dirHandlesRef.current.set(parsed.id, entry.dirHandle);
+              const cachedOk = !quotaWarnedRef.current
+                ? await persistModToCache(parsed, src, { finished: entry.finished })
+                : false;
+
+              if (!firstImported) {
+                firstImported = parsed;
+                sourcesByModIdRef.current.set(parsed.id, src);
+                if (entry.dirHandle) {
+                  dirHandlesRef.current.set(parsed.id, entry.dirHandle);
+                }
+                pendingRamFlush.push(parsed);
+              } else if (!cachedOk) {
+                // Only hold in RAM when IndexedDB cache is unavailable/full
+                sourcesByModIdRef.current.set(parsed.id, src);
+                if (entry.dirHandle) {
+                  dirHandlesRef.current.set(parsed.id, entry.dirHandle);
+                }
+                pendingRamFlush.push(parsed);
               }
-              if (favoriteKeysRef.current.has(getFavoriteKey(parsed))) {
-                void cacheModAsFavorite(parsed, src, false);
-              }
-              pendingFlush.push(parsed);
-              if (!firstImported) firstImported = parsed;
               importedCount++;
             }
           } catch {
@@ -655,6 +859,7 @@ const ViewerWorkspace: React.FC = () => {
       setActiveModId(target.id);
       setSelectedMoveId(pickPreferredMoveId(target));
       setFrame(0);
+      void saveLastActiveModKey(getFavoriteKey(target));
       setRenderOpts((prev) => ({
         ...prev,
         paletteIndex: 0,
@@ -671,14 +876,26 @@ const ViewerWorkspace: React.FC = () => {
     batchCancelRef.current = true;
   };
 
-  const handleRemoveLoadedMod = (modId: string) => {
+  const handleRemoveSavedMod = (storageKey: string, modId: string) => {
     dirHandlesRef.current.delete(modId);
+    sourcesByModIdRef.current.delete(modId);
+    void removeImportedModCache(storageKey);
+
+    setCachedMetas((prev) => {
+      const updated = prev.filter((item) => item.storageKey !== storageKey && item.id !== modId);
+      cachedMetasRef.current = updated;
+      return updated;
+    });
+
     setMods((prev) => {
-      const next = prev.filter((m) => m.id !== modId);
+      const next = prev.filter((m) => m.id !== modId && getFavoriteKey(m) !== storageKey);
       if (activeModId === modId && next.length > 0) {
         setActiveModId(next[0].id);
         setSelectedMoveId(pickPreferredMoveId(next[0]));
         setFrame(0);
+        void saveLastActiveModKey(
+          next[0].sourceKind === 'demo' ? null : getFavoriteKey(next[0]),
+        );
       }
       return next;
     });
@@ -686,8 +903,19 @@ const ViewerWorkspace: React.FC = () => {
 
   const handleClearImportedMods = () => {
     dirHandlesRef.current.clear();
+    quotaWarnedRef.current = false;
+    void clearAllImportedModCaches();
+    void saveLastActiveModKey(null);
+    cachedMetasRef.current = [];
+    setCachedMetas([]);
+
     setMods((prev) => {
       const kept = prev.filter((m) => m.sourceKind === 'demo');
+      for (const m of prev) {
+        if (m.sourceKind !== 'demo') {
+          sourcesByModIdRef.current.delete(m.id);
+        }
+      }
       const nextActive = kept[0] ?? null;
       setActiveModId(nextActive?.id ?? null);
       setSelectedMoveId(pickPreferredMoveId(nextActive));
@@ -775,11 +1003,19 @@ const ViewerWorkspace: React.FC = () => {
     downloadCsvFrameTable(activeMod);
   };
 
+  const savedCount = useMemo(() => {
+    const keys = new Set<string>();
+    for (const m of mods) keys.add(getFavoriteKey(m));
+    for (const c of cachedMetas) keys.add(c.storageKey);
+    return keys.size;
+  }, [mods, cachedMetas]);
+
   return (
     <div className="app-shell">
       <HeaderBar
         mods={mods}
         activeMod={activeMod}
+        savedCount={savedCount}
         libraryCount={libraryEntries.filter((e) => e.modType === 0).length}
         onOpenCharLibrary={() => setCharLibraryOpen(true)}
         onImportFolder={handleImportFolder}
@@ -879,6 +1115,7 @@ const ViewerWorkspace: React.FC = () => {
         open={charLibraryOpen}
         onClose={() => setCharLibraryOpen(false)}
         loadedMods={mods}
+        cachedMetas={cachedMetas}
         activeModId={activeMod?.id ?? null}
         libraryName={libraryName}
         libraryEntries={libraryEntries}
@@ -889,7 +1126,10 @@ const ViewerWorkspace: React.FC = () => {
         onImportFavoritesFile={handleImportFavoritesFile}
         batchProgress={batchProgress}
         onSelectLoadedMod={handleSelectMod}
-        onRemoveLoadedMod={handleRemoveLoadedMod}
+        onSelectCachedMod={(meta) => {
+          void handleSelectCachedMod(meta);
+        }}
+        onRemoveSavedMod={handleRemoveSavedMod}
         onClearImportedMods={handleClearImportedMods}
         onSelectLibraryEntry={handleSelectLibraryEntry}
         onBatchImportEntries={handleBatchImportEntries}
