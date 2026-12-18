@@ -1,174 +1,174 @@
-# ROA Frame Viewer
+# ROA Frame Viewer — 以太之战角色帧数据查看器
 
-**English** | [**简体中文**](README.zh-CN.md)
+**简体中文** | [**English**](README.en.md)
 
-An open-source, 100% client-side **Rivals of Aether (ROA) Workshop** character frame data, hitbox, hurtbox, projectile, and `colors.gml` palette inspector.
+开源、纯本地运行的 **《Rivals of Aether》（以太之战）创意工坊角色** 招式帧数据、判定框、受击框、弹道轨迹与 `colors.gml` 换色查看工具。
 
-- **Zero backend, zero plugins, zero uploads** — runs entirely inside your local browser (Edge / Chrome / Firefox / Safari).
-- **Works with finished & WIP characters** — drop a single mod folder, a `.zip` archive, or your entire Steam Workshop `383980` folder to browse, search, favorite, and batch-import locally.
-- **No third-party character assets are hosted in this repository** — only the community open-source `ROA_Character_Template` is bundled as the default demo.
+- **零后端、零插件、不上传文件**：全部解析都在你自己的电脑浏览器内存中完成（Edge / Chrome / Firefox / Safari 均可用）。
+- **成品 / 半成品（WIP）都能直接看**：支持单个角色文件夹、`.zip` 压缩包，甚至直接选中整个 Steam 创意工坊 `383980` 总目录按名字搜索、收藏、单个或批量导入。
+- **游戏级坐标与框体还原**：原点 `(0, 0)` 与游戏完全一致（X 轴角色中心、Y 轴脚底地面、向上为 `-Y`），自动处理 `small_sprites = 1` 缩放与 `HG_PARENT_HITBOX` 继承链。
+- **零版权风险**：本仓库只包含工具代码与开源官方模板 `ROA_Character_Template`，不托管任何第三方角色素材。
 
-![ROA Frame Viewer English UI — Roland FStrong Palette 2](docs/screenshots/roland-main-en.png)
-*Example: Inspecting Workshop character **Roland** (`FStrong`, Alt Palette 2) showing Charge, Startup, Active, Recovery, and Whiff Lag (1.5×) phases, multi-shape hitboxes, knockback vectors, and `colors.gml` + `init_shader.gml` recoloring.*
+![ROA Frame Viewer 中文主界面 — Roland 空前 FAir](docs/screenshots/roland-main-zh.png)
+*示例：查看创意工坊角色 **Roland** 的 **FAir 空前**（开启「挥空帧 1.5×」），直观展示前摇/判定生效/收招/挥空延长彩色时间轴、4 个不同颜色的多重攻击框、击飞角、像素标尺与 `colors.gml` 换色条。*
 
 ---
 
-## Quick Start (For Mod Authors & Players)
+## 快速开始（普通用户零门槛）
 
-### Option 1: Offline Single-File HTML (No Internet, No Node.js, No Server)
-1. Go to the [**Releases**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases) page and download **`ROA-Frame-Viewer.html`** (~830 KB).
-2. **Double-click `ROA-Frame-Viewer.html`** to open it directly in Edge, Chrome, or Firefox.
-3. Click **Open Folder** or drag & drop your local ROA character folder / `.zip` onto the window.
+### 方式一：单文件离线版（免安装、断网双击即用，最推荐）
+1. 打开本仓库右侧 [**Releases 发布页**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases)，下载唯一的单文件：**[`ROA-Frame-Viewer.html`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer.html)**（仅约 830 KB）。
+2. **不需要装 Node.js、不需要装 Python、不需要装任何浏览器插件、不需要联网**，直接用 Edge / Chrome / Firefox **双击打开**即可使用。
+3. 点顶部 **「打开文件夹」** 或直接把本地角色文件夹 / `.zip` 拖进页面即可查看。
 
-### Option 2: Online Web App (GitHub Pages)
-- Once GitHub Pages is enabled on this repository, open the hosted site directly at:
-  `https://cuifa01.github.io/ROA-Frame-Viewer/`
-- Your local mods are still parsed **100% locally in your browser** — nothing is ever uploaded.
+### 方式二：在线网页版（点开即用，免下载）
+- 直接打开网址即可使用：**https://cuifa01.github.io/ROA-Frame-Viewer/**
+- 同样 **100% 在你的浏览器本地解析**，绝对不会向服务器上传任何 Mod 文件。
 
-### Option 3: Run from Source (For Developers)
-Requires Node.js 18+:
+### 方式三：开发者从源码运行
+需要 Node.js 18+：
 
 ```bash
 npm install
-npm run dev            # Start local dev server (http://localhost:5173)
-npm test               # Run unit tests
-npm run build          # Build static web bundle into dist/
-npm run build:offline  # Build standalone double-click dist-offline/ROA-Frame-Viewer.html
+npm run dev            # 启动本地开发预览 (http://localhost:5173)
+npm test               # 运行单元测试
+npm run build          # 构建标准静态站点到 dist/
+npm run build:offline  # 构建可双击离线运行的单文件 dist-offline/ROA-Frame-Viewer.html
 ```
 
 ---
 
-## How to Use
+## 使用指南
 
-### 1. Loading Characters & Workshop Folders
-- **Single Character / WIP Folder**: Click **Open Folder** (or drag the folder onto the window). Works even if `config.ini`, `load.gml`, `colors.gml`, sprites, or attack windows are still unfinished!
-- **Entire Steam Workshop Folder (`383980`)**: Click **Open Folder** and select `<SteamLibrary>/steamapps/workshop/content/383980`.
-  - > **Note**: Chrome/Edge's folder picker dialog says *"Upload X files to this site"* by default — this is standard browser wording for local folder access; **zero files are uploaded over the network**.
-  - The app scans `config.ini` files in parallel and opens the **Select Character** library modal displaying every character's **real name** on top and **numeric Workshop ID** underneath.
-  - **One-by-one**: Click any character card to open it immediately.
-  - **Batch import**: Tick checkboxes on multiple cards → **Import Selected**, or click **Import All Shown** (supports cancelling mid-way while keeping everything already loaded).
-- **ZIP Archives**: Click **Import ZIP** (supports selecting multiple `.zip` files at once) or drag `.zip` files directly onto the page.
+### 1. 导入角色（支持单角色 / 半成品 / 整个 Steam 创意工坊目录）
+- **导入单个角色 / 开发中的半成品**：点顶部 **「打开文件夹」**（或直接把文件夹拖进网页）。
+  - 哪怕还没写 `config.ini`、`load.gml`、`colors.gml`，或者只画了贴图没写 `.gml`、只写了判定框没画图，都不会报错，已做完的部分全部可直接预览。
+- **导入整个 Steam 创意工坊总目录（`383980`）**：点 **「打开文件夹」** 直接选中 `<SteamLibrary>/steamapps/workshop/content/383980`。
+  - > **提示**：浏览器弹出确认框时系统自带文案会写「上传 XX 个文件到本站」，这是 Chrome/Edge 访问本地目录的固定提示词，**本工具纯本地解析，不会向任何服务器上传你的文件**。
+  - 系统会只快速读取各目录的 `config.ini`，在 **「选择角色」** 弹窗中以 **角色名置顶、数字 ID 置底** 的卡片列表展示全部角色。
+  - **一个一个看**：直接点卡片，秒开该角色。
+  - **批量导入**：勾选多张卡片复选框 → **「批量导入已选」**，或直接点 **「一键导入当前全部」**（导入过程随时可点「停止导入」，已载入的会保留）。
+- **导入 ZIP 压缩包**：点 **「导入 ZIP」**（支持一次框选多个 `.zip`）或直接把 `.zip` 拖进网页。
 
-### 2. Search & Favorite Characters (`★`)
-- Press **`Ctrl + K`** (or click the top-left character switcher) to open the **Select Character** modal.
-- Search by **character name**, **author**, **numeric ID**, or **`config.ini` description keywords** (multi-word and space-tolerant).
-- Click the **star (`☆ / ★`)** on the left sidebar banner or any character card to favorite it:
-  - Favorited characters are automatically pinned to the top and filterable via **`★ Favorites`**.
-  - Their scripts and sprites are **automatically cached locally in browser `IndexedDB`**, so they restore automatically next time you open the tool without re-importing.
-  - Use **Export ★ / Import ★** in the modal header to back up or transfer your favorites list as JSON.
+### 2. 搜索与收藏角色（`★` 自动本地缓存）
+- 按快捷键 **`Ctrl + K`**（或点左上角角色切换按钮）随时呼出 **「选择角色」** 弹窗。
+- 支持按 **角色名**、**作者名**、**数字 ID**、以及 **`config.ini` 简介关键词** 模糊搜索（自动兼容多余空格与多词组合）。
+- 点击左侧角色栏或任意角色卡片上的 **星标（`☆ / ★`）** 即可收藏：
+  - 收藏角色会自动置顶，并可通过 **「★ 仅看收藏」** 一键筛选（配合「一键导入当前全部」可一键导入所有收藏）。
+  - 收藏后角色脚本与贴图会自动缓存到浏览器的本地 **`IndexedDB`**，**下次打开网页时自动恢复，无需重新导入或重新收藏**。
+  - 弹窗右上角提供 **「导出收藏 / 导入收藏」**，可把收藏列表导出为 `.json` 备份或跨浏览器迁移。
 
-### 3. Frame Data Summary Table & Exports
+### 3. 全角色帧数据总表与导出
 
-![ROA Frame Viewer Frame Table — Roland](docs/screenshots/roland-frame-table-en.png)
-*Full-character sortable **Frame Table** for Roland with one-click Markdown & CSV export.*
+![ROA Frame Viewer 全角色招式帧数据总表 — Roland](docs/screenshots/roland-frame-table-zh.png)
+*示例：Roland 的 **全角色招式帧数据总表**，支持点击任意表头排序、分类筛选、点击行直接跳转查看，以及一键复制 Markdown / 导出 CSV。*
 
-- Click **Frame Table** to view all attacks sorted by Startup, Active, Hit/Whiff Total, Recovery, Landing Lag, Peak Damage, `+X` Reach, `-Y` Reach, or Hitbox count. Click any row to jump directly to that move.
-- Click **Export ▾** to:
-  - **Export Frame PNG**: Save the current canvas snapshot (with hitboxes, hurtbox, and ruler).
-  - **Export Move GIF**: Render the move's full animation with hitboxes to an animated `.gif` locally.
-  - **Copy Markdown Table** / **Download CSV Table**: Export full character frame data for Discord, wikis, or spreadsheets.
+- 点顶部 **「全招式帧表」** 查看该角色所有招式的首发、持续、命中/挥空总帧、收招、着陆硬直、伤害、前伸/上触距离与判定数，点表头可升降序排列。
+- 点顶部 **「导出 ▾」** 可一键：
+  - **导出当前帧 PNG**：保存当前画面（含判定框、受击框与标尺）。
+  - **导出招式动图 GIF**：纯本地渲染该招式完整带框动图 `.gif`。
+  - **复制 Markdown 帧表** / **下载 CSV 帧表**：方便直接贴进攻略文档、Wiki、群聊或 Excel。
 
-### Keyboard Shortcuts
-| Shortcut | Action |
+### 常用快捷键
+| 快捷键 | 功能 |
 | --- | --- |
-| `Space` | Play / Pause animation |
-| `←` / `→` or `,` / `.` | Step backward / forward 1 frame |
-| `Mouse Wheel` / `Drag` | Zoom / Pan canvas |
-| `0` | Reset zoom & pan to center |
-| `Ctrl + K` | Open / Close Character Selector & Search |
-| `Esc` | Close open modal |
+| `Space`（空格） | 播放 / 暂停动画 |
+| `←` / `→` 或 `,` / `.` | 上一帧 / 下一帧逐帧查看 |
+| `鼠标滚轮` / `左键拖拽` | 缩放画面 / 平移视角 |
+| `0` | 重置缩放与画面居中 |
+| `Ctrl + K` | 打开 / 关闭「选择角色」搜索弹窗 |
+| `Esc` | 关闭当前弹窗 |
 
 ---
 
-## Complete UI Tags, Badges & Field Reference
+## 界面标签、图标与数值含义大全
 
-### Header & Character Banner Badges
-| Tag / Badge | Meaning |
+### 一、顶部栏与角色卡片标签
+| 标签 / 徽标 | 含义说明 |
 | --- | --- |
-| **`ID: 3232004081`** | Steam Workshop numeric ID (from folder name or `config.ini` `url`). |
-| **`25 atk`** | Number of attack scripts parsed for this character. |
-| **`1x→2x`** / **`1x`** | Pixel scaling mode: `1x→2x` means `small_sprites = 1` (sprites drawn at 2× world scale); `1x` means native 1× resolution. |
-| **`v1.35`** | Character version from `config.ini` (`major version.minor version`). |
-| **`4 >8K`** | Number of oversized horizontal sprite strips (`width > 8192 px`) automatically decoded and repacked via `UPNG.js` into GPU-safe 2D grid atlases so they never render blank. |
-| **`★` / `☆`** | Favorite toggle. Filled gold `★` pins the character to the top and caches it locally in `IndexedDB`. |
-| **`Demo`** / **`WIP`** | `Demo` = bundled sample character; `WIP` = `finished="0"` in `config.ini` (unfinished / in-development character). |
-| **`shader`** | Shown on the Palette Bar when `scripts/init_shader.gml` overrides palette colors or shading (`set_character_color_slot` / `set_character_color_shading`). |
-| **`Raw Mask`** | Disables `colors.gml` HSV recoloring so you can inspect the raw unmodified sprite PNG palette mask. |
+| **`ID: 3232004081`** | Steam 创意工坊数字 ID（来自目录名或 `config.ini` 中的 `url` 字段）。 |
+| **`25 atk`** | 该角色成功解析出的招式脚本总数。 |
+| **`1x→2x`** / **`1x`** | 角色像素缩放倍率：`1x→2x` 表示开启了 `small_sprites = 1`（游戏内自动 2 倍放大渲染）；`1x` 表示按原尺寸渲染。 |
+| **`v1.35`** | `config.ini` 中填写的 Mod 版本号（`major version.minor version`）。 |
+| **`4 >8K`** | 检测到宽度超过 `8192 px` 的超宽横向序列图数量；本工具已自动通过 `UPNG.js` 切片重排为 2D 网格图集，防止浏览器显卡纹理超限变空白。 |
+| **`★` / `☆`** | 收藏星标：点亮金色 `★` 后自动置顶并写入本地缓存，下次打开自动恢复。 |
+| **`示例`** / **`WIP`** | `示例` = 内置开源演示角色；`WIP` = `config.ini` 中 `finished="0"` 的未完成/开发中角色。 |
+| **`shader`** | 出现在配色条上，说明该角色在 `scripts/init_shader.gml` 中使用了动态覆写色槽或阴影系数（如 `set_character_color_slot` / `set_character_color_shading`），工具已自动还原真实进图配色。 |
+| **`原始色卡`** | 临时关闭 `colors.gml` 换色，直接查看贴图 PNG 本身的原始色卡蒙版颜色。 |
 
-### Left Sidebar — Move Categories & Row Icons
-| Category / Icon | Meaning |
+### 二、左侧招式分类与列表徽标
+| 分类 / 徽标 | 含义说明 |
 | --- | --- |
-| **Normals** | Ground normal attacks: `Jab`, `Dash Attack`, `FTilt`, `UTilt`, `DTilt`. |
-| **Strongs** | Smash / strong attacks: `FStrong`, `UStrong`, `DStrong` (and `_2` variants). |
-| **Aerials** | Aerial attacks: `NAir`, `FAir`, `BAir`, `UAir`, `DAir`. |
-| **Specials** | Special moves & taunts: `NSpecial`, `FSpecial`, `USpecial`, `DSpecial` (plus Air/Ground/`_2` variants) and `Taunt`. |
-| **Extra / Variants** | Throws (`AT_*THROW`) and custom/extra attacks (`AT_EXTRA_1..3`, custom IDs). |
-| **Movement** | Standard locomotion strips (`Idle`, `Walk`, `Dash`, `Jump`, `Parry`, `Roll`, `Air Dodge`, `Hurt`, etc.). |
-| **Unbound Sprites** | PNG strips in `sprites/` not yet referenced by any `.gml` script (great for previewing WIP art before coding). |
-| **`F11`** (blue pill) | Startup frame — 1-indexed first frame an attack hitbox becomes active. |
-| **`29f`** (gray pill) | Total move duration in gameplay frames (at 60 FPS, on hit). |
-| Cyan sparkle icon | Move spawns one or more **Projectiles** (`HG_HITBOX_TYPE == 2`). |
-| Amber `</>` icon | Move has **dynamic script logic** referencing its `AT_*` constant in `attack_update.gml`, `set_attack.gml`, `hit_player.gml`, etc. |
-| Gold crosshair icon | Move has a **chargeable Strong window** (`AG_STRONG_CHARGE_WINDOW`). |
+| **地面普攻** | 地面基础攻击：`Jab 普攻`、`DAttack 冲刺攻`、`FTilt 走A`、`UTilt 上A`、`DTilt 下A`。 |
+| **重击** | 可蓄力强攻击：`FStrong 横重击`、`UStrong 上重击`、`DStrong 下重击`（及 `2` 变体）。 |
+| **空中攻击** | 空中招式：`NAir 空A`、`FAir 空前`、`BAir 空后`、`UAir 空上`、`DAir 空下`。 |
+| **特殊技** | 必杀与嘲讽：`NSpecial 特殊攻击`、`FSpecial 横特`、`USpecial 上特`、`DSpecial 下特`（含空/地/`2` 变体）及 `Taunt 嘲讽`。 |
+| **扩展 / 派生** | 投技（`AT_*THROW`）与扩展/自定义招式（`AT_EXTRA_1~3` 或自定义攻击编号）。 |
+| **基础动作** | 移动与防御动作（待机、步行、冲刺、跳跃、招架、翻滚、空闪、受击等）。 |
+| **未绑定贴图** | `sprites/` 目录中尚未被任何 `.gml` 脚本引用的独立贴图条，方便半成品作者在写代码前直接预览动画帧。 |
+| **`F11`**（蓝色胶囊） | **首发帧（Startup）**：第 11 帧首次出现攻击判定（从第 1 帧开始计数）。 |
+| **`29f`**（灰色胶囊） | **命中总帧数**：按 60 FPS 计算该招式命中时的总持续帧数。 |
+| 青色星芒图标 | 该招式会发射 **飞行道具**（`HG_HITBOX_TYPE == 2`）。 |
+| 琥珀色 `</>` 图标 | 该招式在 `attack_update.gml` / `set_attack.gml` / `hit_player.gml` 等文件中包含 **动态脚本逻辑**。 |
+| 金色准星图标 | 该招式包含 **蓄力窗口**（`AG_STRONG_CHARGE_WINDOW`）。 |
 
-### Stage Toolbar Controls
-| Toggle | Meaning |
+### 三、舞台工具栏开关
+| 按钮 | 含义说明 |
 | --- | --- |
-| **Sprite** | Show / hide the character sprite layer. |
-| **Hitboxes** | Show / hide active melee & projectile attack hitboxes. |
-| **Hurtbox** | Show / hide the character's translucent hurtbox mask (always drawn at 1× world scale). |
-| **KB Angle** | Show / hide knockback angle arrows on hitboxes. Solid white = fixed angle; dashed gold at 45° = **Sakurai angle (`361°`)**. |
-| **Projectiles** | Show / hide projectile flight trajectory curves (with 5-frame tick dots) and projectile sprites. |
-| **Ruler Grid** | Show / hide the 20px minor / 50px major coordinate grid and `(0, 0)` foot-origin crosshair. |
-| **Sim Motion** | Simulate window horizontal/vertical velocity displacement (`AG_WINDOW_HSPEED` / `VSPEED`). |
-| **Flip** | Horizontally mirror the character & hitboxes to face left. |
-| **Whiff (1.5×)** | Switch timeline & duration preview between **Hit** and **Whiff** (multiplies windows with `AG_WINDOW_HAS_WHIFFLAG` by `ceil(length × 1.5)`). |
+| **角色贴图** | 显示 / 隐藏角色动作贴图。 |
+| **攻击框** | 显示 / 隐藏当前帧生效的近战与弹道攻击判定框（Hitbox）。 |
+| **受击框** | 显示 / 隐藏角色半透明受击框（Hurtbox，遵循 ROA 规则固定按 1× 世界坐标显示）。 |
+| **击飞角** | 显示 / 隐藏判定框上的击飞方向箭头。实线白色 = 固定角度；虚线金色 45° = **樱井角（`361°`）**。 |
+| **弹道** | 显示 / 隐藏飞行道具轨迹虚线（每 5 帧带刻度点）及弹体贴图。 |
+| **像素标尺** | 显示 / 隐藏 20px 细网格、50px 主标尺刻度及绿色 `(0, 0)` 脚底原点十字线。 |
+| **位移模拟** | 按窗口速度（`AG_WINDOW_HSPEED` / `VSPEED`）模拟出招时的角色位移。 |
+| **翻转** | 水平镜像翻转角色与判定框（面向左侧预览）。 |
+| **挥空帧 (1.5×)** | 切换「命中」与「挥空」时间轴：开启后，带 `AG_WINDOW_HAS_WHIFFLAG` 的窗口自动按 `ceil(时长 × 1.5)` 延长。 |
 
-### Timeline Phase Colors
-| Color | Phase | Meaning |
+### 四、底部时间轴色块含义
+| 颜色 | 阶段 | 含义说明 |
 | --- | --- | --- |
-| **Blue** | `Startup` | Pre-active startup frames before the first hitbox appears. |
-| **Amber** | `Charge` | Strong attack charge window (`AG_STRONG_CHARGE_WINDOW`). |
-| **Crimson** | `Active` | Frames with at least one active hitbox. |
-| **Dark Slate** | `Recovery` | Endlag / recovery frames after hitboxes end (on hit). |
-| **Violet Hatched** | `Whiff Lag` | Extra recovery frames added when a move whiffs (`AG_WINDOW_HAS_WHIFFLAG` 1.5× extension). |
-| **`W1`, `W2`, ...** | Window markers | Exact start frame of each attack window (`AG_WINDOW_*`). |
+| **蓝色** | `前摇` | 首次攻击判定出现前的准备帧。 |
+| **琥珀黄** | `蓄力` | 重击蓄力窗口（`AG_STRONG_CHARGE_WINDOW`）。 |
+| **绯红色** | `判定生效` | 当前帧存在至少一个活跃攻击判定框。 |
+| **深灰蓝** | `收招` | 攻击判定结束后的硬直收招帧（命中状态）。 |
+| **紫色斜纹** | `挥空延长` | 开启「挥空帧 (1.5×)」后，因未命中对手额外增加的挥空硬直帧。 |
+| **`W1`、`W2`…** | 窗口分界 | 每个动作窗口（`AG_WINDOW_*`）的起始帧标记。 |
 
-### Right Inspector — Overview, Hitbox Cards & Windows Flags
-| Label | Meaning |
+### 五、右侧检视面板指标、判定卡片与窗口标记
+| 字段 / 标记 | 含义说明 |
 | --- | --- |
-| **Startup** | First active frame (`F1` = frame 1). |
-| **Active** | Merged 1-indexed active frame ranges (e.g. `14-15, 42-43` for multi-hit moves). |
-| **Total (Hit / Whiff)** | Total frames on hit vs. total frames when whiffing (`1.5×` whifflag windows applied). |
-| **Recovery** | Frames remaining after the last active frame (Hit / Whiff). |
-| **Landing Lag** | Aerial landing lag (`AG_LANDING_LAG`) on hit / whiff (`1.5×`). |
-| **Max Reach (`+X`)** | Furthest forward horizontal reach of static melee hitboxes from `(0, 0)` in pixels. |
-| **Max Up (`-Y`)** | Highest upward vertical reach above ground `Y = 0` in pixels. |
-| **Peak Damage** | Highest single-hitbox damage percentage on this move. |
-| **`DMG`** | Damage dealt (`HG_DAMAGE`). |
-| **`BKB + KBS`** | Base Knockback (`HG_BASE_KNOCKBACK`) + Knockback Scaling (`HG_KNOCKBACK_SCALING`). |
-| **`Hitpause`** | `Base (+Extra)` hitpause frames & hitpause scaling (`HG_BASE_HITPAUSE`, `HG_EXTRA_HITPAUSE`, `HG_HITPAUSE_SCALING`). |
-| **`Hitstun`** | Hitstun multiplier (`HG_HITSTUN_MULTIPLIER`, default `1×`). |
-| **`Angle`** | Launch angle in degrees (`HG_ANGLE`) + flipper behavior (`HG_ANGLE_FLIPPER`, e.g. away from hitbox center). |
-| **`Prio / Group / Shape`** | `P#` = Priority (`HG_PRIORITY`), `G#` = Hitbox Group (`HG_HITBOX_GROUP`), Shape = `Ellipse` (`0`), `Rect` (`1`), or `Rounded` (`2`). |
-| **`#N` branch badge** | Indicates properties inherited via **`HG_PARENT_HITBOX`** from Hitbox `#N`. |
-| **`Dynamic` badge** | Hitbox is not bound to a static window (spawned conditionally via `create_hitbox()` in scripts). |
-| **`Projectile` badge** | Hitbox is a projectile (`HG_HITBOX_TYPE == 2`) with initial `(hspeed, vspeed)`, gravity, and projectile sprite. |
-| **`Fallback offset`** | Sprite has no `sprite_change_offset` in `load.gml` yet; using centered approximation (WIP-friendly). |
-| **`Default hurtbox fallback`** | Move has no custom `*_hurt` sprite; falling back to `hurtbox_spr`. |
-| **`Off-ledge`** | `AG_OFF_LEDGE = 1` — move can carry the character off a ledge without stopping. |
-| **Windows flags** | `Charge` (charge window), `Whiff 1.5×` (whifflag enabled), `Cancel @f#` (`AG_WINDOW_CANCEL_TYPE` / `CANCEL_FRAME`), `Invuln / Super Armor` (`AG_WINDOW_INVINCIBILITY`), `Goto W#` (`AG_WINDOW_GOTO`). |
+| **首发帧 (Startup)** | 首个攻击判定生效的帧号（如 `F11` = 第 11 帧生效）。 |
+| **持续帧 (Active)** | 判定生效的帧区间（多段招会显示多个区间，如 `14-15, 42-43`）。 |
+| **总帧数 (命中 / 挥空)** | 命中总帧数 / 挥空 1.5× 延长后的总帧数（例如 `74f / 103f`）。 |
+| **收招帧 (Recovery)** | 最后一个判定帧结束后到动作完全结束的剩余帧数（命中 / 挥空）。 |
+| **着陆硬直 (Landing Lag)** | 空中招式落地硬直帧数（`AG_LANDING_LAG`），括号/斜杠后为挥空落地硬直（1.5×）。 |
+| **最远前伸 (`+X`)** | 静态近战判定框相对角色脚底原点 `(0, 0)` 向前最远覆盖像素距离。 |
+| **最高上触 (`-Y`)** | 静态近战判定框相对地面 `Y = 0` 向上最高覆盖像素高度。 |
+| **最高单框伤害** | 该招式单个判定框能造成的最高百分比伤害。 |
+| **`DMG`** | 判定框伤害值（`HG_DAMAGE`）。 |
+| **`BKB + KBS`** | 基础击飞值（`HG_BASE_KNOCKBACK`）+ 击飞成长倍率（`HG_KNOCKBACK_SCALING`）。 |
+| **`Hitpause`** | 卡肉帧数：`基础(+额外)` 帧与卡肉成长倍率（`HG_BASE_HITPAUSE` / `EXTRA` / `SCALING`）。 |
+| **`Hitstun`** | 受击硬直倍率（`HG_HITSTUN_MULTIPLIER`，默认 `1×`）。 |
+| **`Angle`** | 击飞角度（`HG_ANGLE`）及翻转规则（`HG_ANGLE_FLIPPER`，如远离攻击者/远离判定框中心等）。 |
+| **`Prio / Group / Shape`** | `P#` = 判定优先级（`HG_PRIORITY`），`G#` = 判定组（`HG_HITBOX_GROUP`），形状 = `椭圆 (0)` / `矩形 (1)` / `圆角矩形 (2)`。 |
+| **`#N` 分支徽标** | 表示该判定框通过 **`HG_PARENT_HITBOX`** 继承了 `#N` 号判定框的属性。 |
+| **`动态生成`** | 该判定框未绑定静态窗口，是在脚本中通过 `create_hitbox()` 按条件动态生成的。 |
+| **`飞行道具`** | 弹道型判定框（`HG_HITBOX_TYPE == 2`），卡片底部会附带初速 `(hspeed, vspeed)`、重力与弹体贴图名。 |
+| **`未设 load.gml 偏移`** | 半成品提示：贴图尚未在 `load.gml` 中写 `sprite_change_offset`，当前按默认居中脚底估算显示。 |
+| **`默认受击框回退`** | 该招未单独画 `*_hurt` 受击框，当前回退显示角色默认 `hurtbox_spr`。 |
+| **`可越台边缘`** | `AG_OFF_LEDGE = 1`，出招位移允许滑出平台边缘。 |
+| **窗口明细标记** | `蓄力`（蓄力窗）、`挥空1.5×`（带挥空惩罚）、`可取消 @f#`（可取消类型及起始帧）、`完全无敌 / 霸体 / 软霸体`（`AG_WINDOW_INVINCIBILITY`）、`跳转 W#`（`AG_WINDOW_GOTO`）。 |
 
 ---
 
-## Architecture & Tech Stack
+## 技术架构与本地压测
 
-- **Frontend**: Vite + TypeScript + React 19 + HTML5 Canvas 2D
-- **Engine**: Custom lightweight GML subset lexer/parser/VM (`src/engine/gml/`) with step-limit infinite-loop protection, battle-tested read-only against 800+ community Workshop characters (0 crashes, 98%+ attack extraction yield)
-- **Client-side codecs**: `fflate` (ZIP), `upng-js` (oversized >8192px PNG strip repacking), `gifenc` (animated GIF export), `IndexedDB` (persistent local favorite caching)
+- **前端技术栈**：Vite + TypeScript + React 19 + HTML5 Canvas 2D
+- **GML 解析引擎**：内置轻量 GML 子集词法/语法/虚拟机执行器（`src/engine/gml/`），带防死循环步数保护，已在 800+ 社区创意工坊角色上完成只读压力测试（0 崩溃、98%+ 招式提取率）
+- **纯本地编解码**：`fflate`（ZIP 解压）、`upng-js`（超宽 >8192px 序列图自动切片）、`gifenc`（动图 GIF 导出）、`IndexedDB`（本地收藏持久化缓存）
 
-### Optional Local Stress-Test CLI
-Run the parser read-only against any local Workshop directory:
+开发者可用以下命令对本地创意工坊目录跑只读解析压测：
 
 ```bash
 npm run stress-test -- --dir "<SteamLibrary>/steamapps/workshop/content/383980"
@@ -176,8 +176,8 @@ npm run stress-test -- --dir "<SteamLibrary>/steamapps/workshop/content/383980"
 
 ---
 
-## Attribution & License
+## 致谢与协议
 
-- `demo/ROA_Character_Template` is based on the community-maintained [Rivals Assistant Character Template](https://github.com/Rivals-Workshop-Community-Projects/rivals-character-template), bundled solely as a copyright-safe default demo.
-- Screenshots feature Workshop character **Roland** (by `roboshyguy`, Steam Workshop ID `3232004081`) solely for UI demonstration — no third-party character assets are included in this repository.
-- *Rivals of Aether* is a trademark of Aether Studios. This is an independent open-source community tool licensed under the [MIT License](LICENSE).
+- [demo/ROA_Character_Template](demo/ROA_Character_Template) 基于社区维护的 [Rivals Assistant Character Template](https://github.com/Rivals-Workshop-Community-Projects/rivals-character-template)，仅作为无版权风险的默认演示角色。
+- 文档配图中使用了创意工坊角色 **Roland**（作者 `roboshyguy`，工坊 ID `3232004081`）作为界面演示案例；本仓库不包含任何第三方角色文件。
+- *Rivals of Aether* 为 Aether Studios 注册商标，本项目为独立开源社区工具，采用 [MIT 协议](LICENSE) 发布。
