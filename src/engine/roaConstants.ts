@@ -499,9 +499,9 @@ export interface DummyPreset {
 export const DUMMY_PRESETS: DummyPreset[] = [
   {
     id: 'zetterburn',
-    labelZh: '火狮 Zetterburn（标准体型）',
+    labelZh: '艾泽坦 Zetterburn（标准体型）',
     labelEn: 'Zetterburn (Standard)',
-    shortZh: '火狮 Zetterburn',
+    shortZh: '艾泽坦 Zetterburn',
     shortEn: 'Zetterburn',
     idleW: 42,
     idleH: 59,
@@ -523,9 +523,9 @@ export const DUMMY_PRESETS: DummyPreset[] = [
   },
   {
     id: 'orcane',
-    labelZh: '水鲸 Orcane（低矮宽体型）',
+    labelZh: '奥卡恩 Orcane（低矮宽体型）',
     labelEn: 'Orcane (Low / Wide)',
-    shortZh: '水鲸 Orcane',
+    shortZh: '奥卡恩 Orcane',
     shortEn: 'Orcane',
     idleW: 61,
     idleH: 44,
@@ -535,9 +535,9 @@ export const DUMMY_PRESETS: DummyPreset[] = [
   },
   {
     id: 'kragg',
-    labelZh: '地甲 Kragg（重型）',
+    labelZh: '克拉格 Kragg（重型）',
     labelEn: 'Kragg (Heavy)',
-    shortZh: '地甲 Kragg',
+    shortZh: '克拉格 Kragg',
     shortEn: 'Kragg',
     idleW: 60,
     idleH: 64,
@@ -547,9 +547,9 @@ export const DUMMY_PRESETS: DummyPreset[] = [
   },
   {
     id: 'etalus',
-    labelZh: '冰熊 Etalus（超重型）',
+    labelZh: '埃塔鲁斯 Etalus（超重型）',
     labelEn: 'Etalus (Super Heavy)',
-    shortZh: '冰熊 Etalus',
+    shortZh: '埃塔鲁斯 Etalus',
     shortEn: 'Etalus',
     idleW: 80,
     idleH: 64,
