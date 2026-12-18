@@ -16,7 +16,7 @@
 ## 快速开始
 
 ### 方式一：单文件离线版
-1. 打开本仓库右侧 [**Releases 发布页**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases)，下载唯一的单文件：**[`ROA-Frame-Viewer.html`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer.html)**（仅约 830 KB）。
+1. 打开本仓库右侧 [**Releases 发布页**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases)，下载离线包 **[`ROA-Frame-Viewer-v1.0.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.0.0.zip)**（约 277 KB，解压后双击 `ROA-Frame-Viewer.html` 即可离线使用，附带简短 `使用说明.txt`）。
 
 ### 方式二：在线网页版
 - 直接打开网址即可使用：**https://cuifa01.github.io/ROA-Frame-Viewer/**
