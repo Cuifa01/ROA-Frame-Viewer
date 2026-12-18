@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Crosshair,
+  Feather,
   FlipHorizontal2,
   Grid3X3,
   Layers,
@@ -13,7 +14,12 @@ import {
   Wind,
   AlertTriangle,
 } from 'lucide-react';
-import { getActiveHitboxes, getSpriteFrameIndex, getWindowAtFrame } from '../engine/frameMath';
+import {
+  getActiveHitboxes,
+  getEffectiveTotalFrames,
+  getSpriteFrameIndex,
+  getWindowAtFrame,
+} from '../engine/frameMath';
 import {
   ANGLE_FLIPPER_LABELS,
   DUMMY_PRESETS,
@@ -225,7 +231,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const curWin = getWindowAtFrame(move, frame, renderOpts.whiffMode);
   const sprIdx = getSpriteFrameIndex(move, frame, renderOpts.whiffMode);
   const activeHbs = getActiveHitboxes(move, frame, renderOpts.whiffMode);
-  const totalF = move ? (renderOpts.whiffMode ? move.totalFramesWhiff : move.totalFrames) : 0;
+  const totalF = getEffectiveTotalFrames(move, renderOpts.whiffMode, renderOpts.showBranchWindows);
 
   return (
     <div className="stage-shell">
@@ -302,6 +308,16 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             <Wind size={13} />
             <span>{t.toolbar.whiff}</span>
           </button>
+          {move?.airSprite && (
+            <button
+              className={`toggle-chip cyan ${renderOpts.useAirSprite ? 'on' : ''}`}
+              onClick={() => onUpdateOpts({ useAirSprite: !renderOpts.useAirSprite })}
+              title={t.toolbar.airSprite}
+            >
+              <Feather size={13} />
+              <span>{t.toolbar.airSprite}</span>
+            </button>
+          )}
           <button
             className={`toggle-chip amber ${renderOpts.showDummy ? 'on' : ''}`}
             onClick={() => onUpdateOpts({ showDummy: !renderOpts.showDummy })}
@@ -438,6 +454,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               <span>
                 {t.hud.window}: <b>{curWin ? `W${curWin.index}` : '-'}</b>
               </span>
+              {curWin?.isBranch && (
+                <span className="hud-branch-pill">{t.timeline.branchPhase}</span>
+              )}
+              {renderOpts.useAirSprite && move.airSprite && (
+                <span className="hud-branch-pill">{t.toolbar.airSprite}</span>
+              )}
               <span>
                 {t.hud.spriteFrame}: <b>#{sprIdx}</b>
               </span>

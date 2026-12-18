@@ -11,6 +11,7 @@ import { MoveSidebar } from './components/MoveSidebar';
 import { PaletteBar } from './components/PaletteBar';
 import { StageCanvas } from './components/StageCanvas';
 import { TimelineBar } from './components/TimelineBar';
+import { getEffectiveTotalFrames } from './engine/frameMath';
 import { parseRoAMod, type ModFileSource } from './engine/modParser';
 import type { RoAMod } from './engine/types';
 import { I18nProvider, useI18n } from './i18n';
@@ -61,6 +62,8 @@ const DEFAULT_RENDER_OPTS: StageRenderOptions = {
   simMove: false,
   flip: false,
   whiffMode: false,
+  showBranchWindows: false,
+  useAirSprite: false,
   showDummy: false,
   dummyPreset: 'zetterburn',
   dummyPose: 'idle',
@@ -337,9 +340,10 @@ const ViewerWorkspace: React.FC = () => {
     [activeMod, selectedMoveId],
   );
 
-  const totalFrames = activeMove
-    ? Math.max(1, renderOpts.whiffMode ? activeMove.totalFramesWhiff : activeMove.totalFrames)
-    : 1;
+  const totalFrames = Math.max(
+    1,
+    getEffectiveTotalFrames(activeMove, renderOpts.whiffMode, renderOpts.showBranchWindows),
+  );
 
   // Clamp frame if whiffMode or move changes
   useEffect(() => {
@@ -389,6 +393,8 @@ const ViewerWorkspace: React.FC = () => {
           ...prev,
           paletteIndex: 0,
           rawMask: false,
+          showBranchWindows: false,
+          useAirSprite: false,
           hoveredHitboxIndex: null,
           selectedHitboxIndex: null,
         }));
@@ -637,6 +643,8 @@ const ViewerWorkspace: React.FC = () => {
       ...prev,
       paletteIndex: 0,
       rawMask: false,
+      showBranchWindows: false,
+      useAirSprite: false,
       hoveredHitboxIndex: null,
       selectedHitboxIndex: null,
     }));
@@ -677,6 +685,8 @@ const ViewerWorkspace: React.FC = () => {
         ...prev,
         paletteIndex: 0,
         rawMask: false,
+        showBranchWindows: false,
+        useAirSprite: false,
         hoveredHitboxIndex: null,
         selectedHitboxIndex: null,
       }));
@@ -699,6 +709,8 @@ const ViewerWorkspace: React.FC = () => {
     setFrame(0);
     setRenderOpts((prev) => ({
       ...prev,
+      showBranchWindows: false,
+      useAirSprite: false,
       hoveredHitboxIndex: null,
       selectedHitboxIndex: null,
     }));
@@ -869,6 +881,8 @@ const ViewerWorkspace: React.FC = () => {
         ...prev,
         paletteIndex: 0,
         rawMask: false,
+        showBranchWindows: false,
+        useAirSprite: false,
         hoveredHitboxIndex: null,
         selectedHitboxIndex: null,
       }));
@@ -1088,6 +1102,10 @@ const ViewerWorkspace: React.FC = () => {
             playing={playing}
             speed={speed}
             whiffMode={renderOpts.whiffMode}
+            showBranchWindows={renderOpts.showBranchWindows}
+            onToggleBranchWindows={() =>
+              setRenderOpts((prev) => ({ ...prev, showBranchWindows: !prev.showBranchWindows }))
+            }
             onTogglePlay={() => setPlaying((p) => !p)}
             onStep={(delta) => {
               setPlaying(false);
@@ -1109,9 +1127,17 @@ const ViewerWorkspace: React.FC = () => {
           hoveredHitboxIndex={renderOpts.hoveredHitboxIndex}
           selectedHitboxIndex={renderOpts.selectedHitboxIndex}
           onSelectHitbox={(hbIdx) => handleUpdateOpts({ selectedHitboxIndex: hbIdx })}
-          onJumpToFrame={(f) => {
+          onJumpToFrame={(f, enableBranch) => {
             setPlaying(false);
-            setFrame(Math.max(0, Math.min(totalFrames - 1, f)));
+            const nextBranch = enableBranch ? true : renderOpts.showBranchWindows;
+            if (enableBranch && !renderOpts.showBranchWindows) {
+              setRenderOpts((prev) => ({ ...prev, showBranchWindows: true }));
+            }
+            const cap = Math.max(
+              1,
+              getEffectiveTotalFrames(activeMove, renderOpts.whiffMode, nextBranch),
+            );
+            setFrame(Math.max(0, Math.min(cap - 1, f)));
           }}
         />
       </div>

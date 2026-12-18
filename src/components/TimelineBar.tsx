@@ -1,6 +1,10 @@
 import React, { useMemo } from 'react';
-import { Pause, Play, SkipBack, SkipForward } from 'lucide-react';
-import { getActiveHitboxes, getWindowAtFrame } from '../engine/frameMath';
+import { GitBranch, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
+import {
+  getActiveHitboxes,
+  getEffectiveTotalFrames,
+  getWindowAtFrame,
+} from '../engine/frameMath';
 import type { MoveData } from '../engine/types';
 import { useI18n } from '../i18n';
 
@@ -10,6 +14,8 @@ interface TimelineBarProps {
   playing: boolean;
   speed: number;
   whiffMode: boolean;
+  showBranchWindows: boolean;
+  onToggleBranchWindows: () => void;
   onTogglePlay: () => void;
   onStep: (delta: number) => void;
   onSeek: (frame: number) => void;
@@ -22,6 +28,8 @@ export const TimelineBar: React.FC<TimelineBarProps> = ({
   playing,
   speed,
   whiffMode,
+  showBranchWindows,
+  onToggleBranchWindows,
   onTogglePlay,
   onStep,
   onSeek,
@@ -29,29 +37,48 @@ export const TimelineBar: React.FC<TimelineBarProps> = ({
 }) => {
   const { t } = useI18n();
 
-  const totalFrames = move ? (whiffMode ? move.totalFramesWhiff : move.totalFrames) : 0;
+  const totalFrames = getEffectiveTotalFrames(move, whiffMode, showBranchWindows);
+
+  const branchRangeLabel = useMemo(() => {
+    if (!move || move.branchWindowCount <= 0) return null;
+    const branchWins = move.windows.filter((w) => w.isBranch);
+    if (branchWins.length === 0) return null;
+    const first = branchWins[0].index;
+    const last = branchWins[branchWins.length - 1].index;
+    return first === last ? `W${first}` : `W${first}–W${last}`;
+  }, [move]);
 
   const cells = useMemo(() => {
     if (!move || totalFrames <= 0) return [];
     const firstActive = move.startup !== null ? move.startup - 1 : Infinity;
+    const firstBranchWin = move.windows.find((w) => w.isBranch);
+    const firstBranchStart = firstBranchWin
+      ? whiffMode
+        ? firstBranchWin.whiffStartFrame
+        : firstBranchWin.startFrame
+      : -1;
+
     const out: Array<{
       index: number;
-      phase: 'startup' | 'charge' | 'active' | 'recovery' | 'whiff';
+      phase: 'startup' | 'charge' | 'active' | 'recovery' | 'whiff' | 'branch';
       winIndex: number | null;
       isWinStart: boolean;
+      isBranchStart: boolean;
     }> = [];
 
     for (let f = 0; f < totalFrames; f++) {
       const w = getWindowAtFrame(move, f, whiffMode);
       const wStart = w ? (whiffMode ? w.whiffStartFrame : w.startFrame) : -1;
       const isWinStart = w !== null && f === wStart;
+      const isBranchStart = firstBranchStart >= 0 && f === firstBranchStart;
       const active = getActiveHitboxes(move, f, whiffMode).length > 0;
       const isWhiffExtension =
         whiffMode && w !== null && w.hasWhifflag && f >= w.whiffStartFrame + w.length;
 
-      let phase: 'startup' | 'charge' | 'active' | 'recovery' | 'whiff' = 'recovery';
+      let phase: 'startup' | 'charge' | 'active' | 'recovery' | 'whiff' | 'branch' = 'recovery';
       if (active) phase = 'active';
       else if (isWhiffExtension) phase = 'whiff';
+      else if (w?.isBranch) phase = 'branch';
       else if (w && move.chargeWindow === w.index) phase = 'charge';
       else if (f < firstActive && firstActive !== Infinity) phase = 'startup';
 
@@ -60,6 +87,7 @@ export const TimelineBar: React.FC<TimelineBarProps> = ({
         phase,
         winIndex: w ? w.index : null,
         isWinStart,
+        isBranchStart,
       });
     }
     return out;
@@ -102,6 +130,20 @@ export const TimelineBar: React.FC<TimelineBarProps> = ({
               {whiffMode ? t.timeline.whiffMode : t.timeline.hitMode}
             </span>
           )}
+          {branchRangeLabel && (
+            <button
+              type="button"
+              className={`branch-toggle-btn ${showBranchWindows ? 'on' : ''}`}
+              onClick={onToggleBranchWindows}
+              title={`${t.timeline.branchToggle} (${branchRangeLabel})`}
+            >
+              <GitBranch size={11} />
+              <span>
+                {showBranchWindows ? '' : '+'}
+                {t.timeline.branchToggle} ({branchRangeLabel})
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="timeline-legend">
@@ -121,6 +163,12 @@ export const TimelineBar: React.FC<TimelineBarProps> = ({
             <i className="leg-dot recovery" />
             {t.timeline.recovery}
           </span>
+          {showBranchWindows && branchRangeLabel && (
+            <span>
+              <i className="leg-dot branch" />
+              {t.timeline.branchPhase}
+            </span>
+          )}
           {whiffMode && (
             <span>
               <i className="leg-dot whiff" />
@@ -143,7 +191,7 @@ export const TimelineBar: React.FC<TimelineBarProps> = ({
         {cells.map((c) => (
           <button
             key={c.index}
-            className={`f-cell ${c.phase} ${c.index === frame ? 'current' : ''} ${c.isWinStart && c.index > 0 ? 'win-start' : ''}`}
+            className={`f-cell ${c.phase} ${c.index === frame ? 'current' : ''} ${c.isWinStart && c.index > 0 ? 'win-start' : ''} ${c.isBranchStart ? 'branch-start' : ''}`}
             onClick={() => onSeek(c.index)}
             title={`F${c.index + 1}${c.winIndex ? ` · W${c.winIndex}` : ''}`}
           >

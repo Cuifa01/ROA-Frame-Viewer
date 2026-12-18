@@ -31,7 +31,7 @@ interface InspectorPanelProps {
   hoveredHitboxIndex: number | null;
   selectedHitboxIndex: number | null;
   onSelectHitbox: (hbIndex: number | null) => void;
-  onJumpToFrame: (frame: number) => void;
+  onJumpToFrame: (frame: number, enableBranch?: boolean) => void;
 }
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
@@ -78,8 +78,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         className={`hb-card ${isActiveNow ? 'active-now' : ''} ${isFocused ? 'focused' : ''}`}
         style={{ borderLeftColor: col.stroke }}
         onClick={() => {
-          onSelectHitbox(hb.index);
-          if (s !== null) onJumpToFrame(s);
+          if (hb.dynamicOnly) {
+            onSelectHitbox(selectedHitboxIndex === hb.index ? null : hb.index);
+          } else {
+            onSelectHitbox(hb.index);
+            if (s !== null) {
+              const targetWin = hb.window ? move.windows.find((w) => w.index === hb.window) : null;
+              onJumpToFrame(s, Boolean(targetWin?.isBranch));
+            }
+          }
         }}
       >
         <div className="hb-card-head">
@@ -93,7 +100,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </span>
             )}
           </div>
-          <span className={`hb-frame-badge ${hb.dynamicOnly ? 'dyn' : ''}`}>{frameRange}</span>
+          <span className={`hb-frame-badge ${hb.dynamicOnly ? 'dyn' : ''}`}>
+            {hb.dynamicOnly
+              ? `${t.hitboxTable.dynamic} · ${selectedHitboxIndex === hb.index ? t.hitboxTable.dynPreviewActive : t.hitboxTable.dynPreviewHint}`
+              : frameRange}
+          </span>
         </div>
 
         <div className="hb-metrics">
@@ -351,6 +362,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   const s = whiffMode ? w.whiffStartFrame : w.startFrame;
                   const e = whiffMode ? w.whiffEndFrame : w.endFrame;
                   const flags: string[] = [];
+                  if (w.isBranch) flags.push(t.windowTable.branchTag);
                   if (move.chargeWindow === w.index) flags.push(t.windowTable.chargeTag);
                   if (w.hasWhifflag) flags.push(t.windowTable.whiffTag);
                   if (w.cancelType > 0) {
@@ -370,8 +382,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   return (
                     <tr
                       key={w.index}
-                      className={`clickable-row ${isCurrent ? 'hl-win' : ''}`}
-                      onClick={() => onJumpToFrame(s)}
+                      className={`clickable-row ${isCurrent ? 'hl-win' : ''} ${w.isBranch ? 'branch-win-row' : ''}`}
+                      onClick={() => onJumpToFrame(s, Boolean(w.isBranch))}
                     >
                       <td>
                         <strong>W{w.index}</strong>

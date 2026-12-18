@@ -53,6 +53,8 @@ export interface AttackWindow {
   customAirFriction: number | null;
   customGroundFriction: number | null;
   customGravity: number | null;
+  /** True when defined past AG_NUM_WINDOWS (e.g., grapple/grab/counter follow-up branch windows). */
+  isBranch?: boolean;
 }
 
 export interface ProjectileData {
@@ -148,6 +150,9 @@ export interface MoveData {
   agCategory: number; // 0 ground, 1 aerial, 2 both/special
   totalFrames: number;
   totalFramesWhiff: number;
+  branchWindowCount: number;
+  totalFramesWithBranch: number;
+  totalFramesWhiffWithBranch: number;
   startup: number | null; // 1-indexed first active frame
   activeSpans: ActiveSpan[];
   activeFrameCount: number;
@@ -171,6 +176,8 @@ export interface MoveData {
   spriteOffsetIsFallback: boolean;
   airSprite: SpriteAsset | null;
   airSpriteOffset: [number, number] | null;
+  airHurtboxSprite?: SpriteAsset | null;
+  airHurtboxOffset?: [number, number] | null;
   hurtboxSprite: SpriteAsset | null;
   hurtboxOffset: [number, number] | null;
   hurtboxIsFallback: boolean;

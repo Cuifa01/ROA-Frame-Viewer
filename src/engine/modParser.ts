@@ -643,8 +643,11 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     let whiffCursor = 0;
 
     const MAX_WINDOW_LENGTH = 600;
-    for (let wi = 1; wi <= numWindows; wi++) {
-      const wm = bucket.windows.get(wi);
+    const parseWindowEntry = (
+      wi: number,
+      wm: Map<number, GmlValue> | undefined,
+      isBranch: boolean,
+    ) => {
       const rawLength = Math.trunc(toNum(wm?.get(AG_CONSTANTS.AG_WINDOW_LENGTH), 1));
       const length = Math.max(1, Math.min(MAX_WINDOW_LENGTH, rawLength));
       if (rawLength > MAX_WINDOW_LENGTH) {
@@ -709,14 +712,44 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
         customAirFriction,
         customGroundFriction,
         customGravity,
+        isBranch,
       });
 
       hitCursor += length;
       whiffCursor += whiffLength;
+    };
+
+    for (let wi = 1; wi <= numWindows; wi++) {
+      parseWindowEntry(wi, bucket.windows.get(wi), false);
     }
 
     const totalFrames = hitCursor;
     const totalFramesWhiff = whiffCursor;
+
+    // Also parse branch/hidden windows defined past AG_NUM_WINDOWS (e.g., grapple/grab/counter follow-ups!)
+    const extraWinKeys =
+      declaredWins !== undefined && maxWinKey > numWindows
+        ? Array.from(bucket.windows.keys())
+            .filter((wk) => {
+              if (wk <= numWindows || wk > numWindows + 24) return false;
+              const wm = bucket.windows.get(wk);
+              return Boolean(
+                wm &&
+                  (wm.has(AG_CONSTANTS.AG_WINDOW_LENGTH) ||
+                    wm.has(AG_CONSTANTS.AG_WINDOW_ANIM_FRAMES) ||
+                    wm.has(AG_CONSTANTS.AG_WINDOW_ANIM_FRAME_START)),
+              );
+            })
+            .sort((a, b) => a - b)
+        : [];
+
+    for (const bwi of extraWinKeys) {
+      parseWindowEntry(bwi, bucket.windows.get(bwi), true);
+    }
+
+    const branchWindowCount = extraWinKeys.length;
+    const totalFramesWithBranch = hitCursor;
+    const totalFramesWhiffWithBranch = whiffCursor;
     const winByIdx = new Map(windows.map((w) => [w.index, w]));
 
     // Build hitboxes with full HG_PARENT_HITBOX inheritance
@@ -928,6 +961,23 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       }
     }
 
+    const agAirHurtRef = extractSpriteRefName(av.get(AG_CONSTANTS.AG_HURTBOX_AIR_SPRITE));
+    let airHurtboxSprite: SpriteAsset | null = null;
+    let airHurtboxOffset: [number, number] | null = null;
+    if (agAirHurtRef && agAirHurtRef.kind === 'sprite') {
+      airHurtboxSprite = sprites[agAirHurtRef.name.toLowerCase()] ?? null;
+      if (airHurtboxSprite) {
+        if (offsets[airHurtboxSprite.key]) {
+          airHurtboxOffset = offsets[airHurtboxSprite.key];
+        } else if (airSprite && airSpriteOffset) {
+          const ratio = airHurtboxSprite.frameH / Math.max(1, airSprite.frameH);
+          airHurtboxOffset = [airSpriteOffset[0] * ratio, airSpriteOffset[1] * ratio];
+        } else {
+          airHurtboxOffset = [airHurtboxSprite.frameW / 2, airHurtboxSprite.frameH];
+        }
+      }
+    }
+
     // Resolve hurtbox sprite with empty_sprite, built-in asset_get & default hurtbox fallback
     const agHurtRef = extractSpriteRefName(av.get(AG_CONSTANTS.AG_HURTBOX_SPRITE));
     let hurtboxSprite: SpriteAsset | null = null;
@@ -965,15 +1015,18 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       }
     }
 
-    // Timing metrics
+    // Timing metrics (keep Frame Table numbers strictly on the main declared path!)
+    const mainPathHitboxes = hitboxes.filter(
+      (h) => h.window === null || !winByIdx.get(h.window)?.isBranch,
+    );
     const { startup, activeSpans, activeFrameCount, lastActiveFrame } = computeActiveSpans(
-      hitboxes,
+      mainPathHitboxes,
       totalFrames,
     );
     const recovery = lastActiveFrame !== null && totalFrames > 0 ? Math.max(0, totalFrames - lastActiveFrame) : null;
     const lastActiveWhiff = (() => {
       let lw: number | null = null;
-      for (const h of hitboxes) {
+      for (const h of mainPathHitboxes) {
         if (h.dynamicOnly || h.whiffStartFrame === null || h.whiffEndFrame === null) continue;
         const cap =
           h.type === 2
@@ -1024,6 +1077,8 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     // synthesize a preview window so the artist can still scrub & play the animation.
     let finalTotalFrames = totalFrames;
     let finalTotalFramesWhiff = totalFramesWhiff;
+    let finalTotalFramesWithBranch = totalFramesWithBranch;
+    let finalTotalFramesWhiffWithBranch = totalFramesWhiffWithBranch;
     if (windows.length === 0 && sprite) {
       const previewLen = Math.max(1, sprite.frames * 5);
       windows.push({
@@ -1056,6 +1111,8 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       });
       finalTotalFrames = previewLen;
       finalTotalFramesWhiff = previewLen;
+      finalTotalFramesWithBranch = previewLen;
+      finalTotalFramesWhiffWithBranch = previewLen;
       moveWarnings.push('No attack windows defined yet — previewing raw sprite frames');
     }
 
@@ -1075,6 +1132,9 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       agCategory,
       totalFrames: finalTotalFrames,
       totalFramesWhiff: finalTotalFramesWhiff,
+      branchWindowCount,
+      totalFramesWithBranch: finalTotalFramesWithBranch,
+      totalFramesWhiffWithBranch: finalTotalFramesWhiffWithBranch,
       startup,
       activeSpans,
       activeFrameCount,
@@ -1098,6 +1158,8 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       spriteOffsetIsFallback,
       airSprite,
       airSpriteOffset,
+      airHurtboxSprite,
+      airHurtboxOffset,
       hurtboxSprite,
       hurtboxOffset,
       hurtboxIsFallback,
@@ -1148,6 +1210,9 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       agCategory: 0,
       totalFrames: totalF,
       totalFramesWhiff: totalF,
+      branchWindowCount: 0,
+      totalFramesWithBranch: totalF,
+      totalFramesWhiffWithBranch: totalF,
       startup: null,
       activeSpans: [],
       activeFrameCount: 0,
@@ -1220,6 +1285,7 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     if (mv.sprite) usedSpriteKeys.add(mv.sprite.key);
     if (mv.airSprite) usedSpriteKeys.add(mv.airSprite.key);
     if (mv.hurtboxSprite) usedSpriteKeys.add(mv.hurtboxSprite.key);
+    if (mv.airHurtboxSprite) usedSpriteKeys.add(mv.airHurtboxSprite.key);
     for (const hb of mv.hitboxes) {
       if (hb.projectile?.sprite) usedSpriteKeys.add(hb.projectile.sprite.key);
       if (hb.projectile?.maskName) usedSpriteKeys.add(hb.projectile.maskName.toLowerCase());
@@ -1247,6 +1313,9 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       agCategory: 0,
       totalFrames: totalF,
       totalFramesWhiff: totalF,
+      branchWindowCount: 0,
+      totalFramesWithBranch: totalF,
+      totalFramesWhiffWithBranch: totalF,
       startup: null,
       activeSpans: [],
       activeFrameCount: 0,

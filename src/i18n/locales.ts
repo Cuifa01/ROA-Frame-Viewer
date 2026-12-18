@@ -40,6 +40,7 @@ export interface Translations {
     whiff: string;
     dummy: string;
     dummyTitle: string;
+    airSprite: string;
     zoom: string;
     resetView: string;
   };
@@ -70,6 +71,8 @@ export interface Translations {
     whiffExtra: string;
     hitMode: string;
     whiffMode: string;
+    branchToggle: string;
+    branchPhase: string;
   };
   tabs: {
     overview: string;
@@ -108,6 +111,8 @@ export interface Translations {
     hitpause: string;
     meta: string;
     dynamic: string;
+    dynPreviewHint: string;
+    dynPreviewActive: string;
     projectileTag: string;
     inheritedFrom: string;
     shapeCircle: string;
@@ -130,6 +135,7 @@ export interface Translations {
     cancelTag: string;
     invulnTag: string;
     gotoTag: string;
+    branchTag: string;
   };
   scriptsPanel: {
     dynamicTitle: string;
@@ -278,6 +284,7 @@ export const LOCALES: Record<Locale, Translations> = {
       whiff: '挥空帧 (1.5×)',
       dummy: '稻草人',
       dummyTitle: '显示 / 隐藏参考体型稻草人（可比对角色身高体宽与招式命中）',
+      airSprite: '空中贴图',
       zoom: '缩放',
       resetView: '重置视图',
     },
@@ -308,6 +315,8 @@ export const LOCALES: Record<Locale, Translations> = {
       whiffExtra: '挥空延长',
       hitMode: '命中',
       whiffMode: '挥空',
+      branchToggle: '分支窗口',
+      branchPhase: '分支',
     },
     tabs: {
       overview: '概览 & 判定',
@@ -346,6 +355,8 @@ export const LOCALES: Record<Locale, Translations> = {
       hitpause: '卡肉 / 硬直倍率',
       meta: '优先级 / 组 / 形状',
       dynamic: '动态生成',
+      dynPreviewHint: '点击预览',
+      dynPreviewActive: '预览中',
       projectileTag: '飞行道具',
       inheritedFrom: '继承自',
       shapeCircle: '椭圆',
@@ -368,6 +379,7 @@ export const LOCALES: Record<Locale, Translations> = {
       cancelTag: '可取消',
       invulnTag: '无敌/霸体',
       gotoTag: '跳转',
+      branchTag: '分支窗口',
     },
     scriptsPanel: {
       dynamicTitle: '关联动态脚本片段',
@@ -514,6 +526,7 @@ export const LOCALES: Record<Locale, Translations> = {
       whiff: 'Whiff (1.5×)',
       dummy: 'Dummy',
       dummyTitle: 'Toggle scale reference dummy to compare character size & attack reach',
+      airSprite: 'Air Sprite',
       zoom: 'Zoom',
       resetView: 'Reset View',
     },
@@ -544,6 +557,8 @@ export const LOCALES: Record<Locale, Translations> = {
       whiffExtra: 'Whiff Lag',
       hitMode: 'Hit',
       whiffMode: 'Whiff',
+      branchToggle: 'Branch Win',
+      branchPhase: 'Branch',
     },
     tabs: {
       overview: 'Overview',
@@ -582,6 +597,8 @@ export const LOCALES: Record<Locale, Translations> = {
       hitpause: 'Hitpause / Hitstun',
       meta: 'Prio / Group / Shape',
       dynamic: 'Dynamic',
+      dynPreviewHint: 'Preview',
+      dynPreviewActive: 'Shown',
       projectileTag: 'Projectile',
       inheritedFrom: 'Inherits',
       shapeCircle: 'Ellipse',
@@ -604,6 +621,7 @@ export const LOCALES: Record<Locale, Translations> = {
       cancelTag: 'Cancel',
       invulnTag: 'Invuln/Armor',
       gotoTag: 'Goto',
+      branchTag: 'Branch',
     },
     scriptsPanel: {
       dynamicTitle: 'Dynamic Script Snippets',

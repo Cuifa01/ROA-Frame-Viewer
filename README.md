@@ -16,7 +16,7 @@
 ## 快速开始
 
 ### 方式一：单文件离线版
-1. 打开本仓库右侧 [**Releases 发布页**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases)，下载离线包 **[`ROA-Frame-Viewer-v1.1.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.1.0.zip)**（约 286 KB，解压后双击 `ROA-Frame-Viewer.html` 即可离线使用，附带简短 `使用说明.txt`）。
+1. 打开本仓库右侧 [**Releases 发布页**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases)，下载离线包 **[`ROA-Frame-Viewer-v1.2.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.2.0.zip)**（约 290 KB，解压后双击 `ROA-Frame-Viewer.html` 即可离线使用，附带简短 `使用说明.txt`）。
 
 ### 方式二：在线网页版
 - 直接打开网址即可使用：**https://cuifa01.github.io/ROA-Frame-Viewer/**
@@ -112,6 +112,7 @@
 | **位移模拟** | 按窗口速度（`AG_WINDOW_HSPEED` / `VSPEED`）模拟出招时的角色位移。 |
 | **翻转** | 水平镜像翻转角色与判定框（面向左侧预览）。 |
 | **挥空帧 (1.5×)** | 切换「命中」与「挥空」时间轴：开启后，带 `AG_WINDOW_HAS_WHIFFLAG` 的窗口自动按 `ceil(时长 × 1.5)` 延长。 |
+| **空中贴图** | 当招式同时定义了 `AG_AIR_SPRITE`（或 `AG_HURTBOX_AIR_SPRITE`）时自动出现，一键切换地面/空中版本贴图与受击框。 |
 | **稻草人** | 开关参考体型稻草人（纯矢量绘制，内置艾泽坦 Zetterburn `42×59`、奥日 Ori、奥卡恩 Orcane、克拉格 Kragg、埃塔鲁斯 Etalus 5 种官方标准受击框尺寸），支持站立/下蹲切换、叠放 `(0,0)` 比对身高体宽、画布直接拖拽移动与实时 `HIT!` 命中高亮。 |
 
 ### 四、底部时间轴色块含义
@@ -122,6 +123,7 @@
 | **绯红色** | `判定生效` | 当前帧存在至少一个活跃攻击判定框。 |
 | **深灰蓝** | `收招` | 攻击判定结束后的硬直收招帧（命中状态）。 |
 | **紫色斜纹** | `挥空延长` | 开启「挥空帧 (1.5×)」后，因未命中对手额外增加的挥空硬直帧。 |
+| **青绿色** | `分支` | 招式在 `AG_NUM_WINDOWS` 之后额外定义的分支后续窗口（如钩爪命中、投技、防反派生）。点击时间轴上的 **`+ 分支窗口`** 开关即可展开完整动画帧，不影响基础总帧数统计。 |
 | **`W1`、`W2`…** | 窗口分界 | 每个动作窗口（`AG_WINDOW_*`）的起始帧标记。 |
 
 ### 五、右侧检视面板指标、判定卡片与窗口标记
@@ -142,12 +144,12 @@
 | **`Angle`** | 击飞角度（`HG_ANGLE`）及翻转规则（`HG_ANGLE_FLIPPER`，如远离攻击者/远离判定框中心等）。 |
 | **`Prio / Group / Shape`** | `P#` = 判定优先级（`HG_PRIORITY`），`G#` = 判定组（`HG_HITBOX_GROUP`），形状 = `椭圆 (0)` / `矩形 (1)` / `圆角矩形 (2)`。 |
 | **`#N` 分支徽标** | 表示该判定框通过 **`HG_PARENT_HITBOX`** 继承了 `#N` 号判定框的属性。 |
-| **`动态生成`** | 该判定框未绑定静态窗口，是在脚本中通过 `create_hitbox()` 按条件动态生成的。 |
+| **`动态生成`** | 该判定框未绑定静态窗口，是在脚本中通过 `create_hitbox()` 按条件动态生成的；**点击或悬停卡片**即可在画布上以虚线框预览其形状、位置、击飞角与稻草人命中范围。 |
 | **`飞行道具`** | 弹道型判定框（`HG_HITBOX_TYPE == 2`），卡片底部会附带初速 `(hspeed, vspeed)`、重力与弹体贴图名。 |
 | **`未设 load.gml 偏移`** | 半成品提示：贴图尚未在 `load.gml` 中写 `sprite_change_offset`，当前按默认居中脚底估算显示。 |
 | **`默认受击框回退`** | 该招未单独画 `*_hurt` 受击框，当前回退显示角色默认 `hurtbox_spr`。 |
 | **`可越台边缘`** | `AG_OFF_LEDGE = 1`，出招位移允许滑出平台边缘。 |
-| **窗口明细标记** | `蓄力`（蓄力窗）、`挥空1.5×`（带挥空惩罚）、`可取消 @f#`（可取消类型及起始帧）、`完全无敌 / 霸体 / 软霸体`（`AG_WINDOW_INVINCIBILITY`）、`跳转 W#`（`AG_WINDOW_GOTO`）。 |
+| **窗口明细标记** | `分支窗口`（条件跳转派生窗，点击自动展开并跳转）、`蓄力`（蓄力窗）、`挥空1.5×`（带挥空惩罚）、`可取消 @f#`（可取消类型及起始帧）、`完全无敌 / 霸体 / 软霸体`（`AG_WINDOW_INVINCIBILITY`）、`跳转 W#`（`AG_WINDOW_GOTO`）。 |
 
 ---
 

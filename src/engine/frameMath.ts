@@ -16,6 +16,19 @@ export interface ProjectileInstanceState {
   trail: Array<{ x: number; y: number }>;
 }
 
+/** Returns total playable frames for the current Hit/Whiff + Branch Windows mode. */
+export function getEffectiveTotalFrames(
+  move: MoveData | null,
+  whiffMode = false,
+  showBranchWindows = false,
+): number {
+  if (!move) return 0;
+  if (showBranchWindows && move.branchWindowCount > 0) {
+    return whiffMode ? move.totalFramesWhiffWithBranch : move.totalFramesWithBranch;
+  }
+  return whiffMode ? move.totalFramesWhiff : move.totalFrames;
+}
+
 /** Returns the active window at 0-indexed frame `f` for either Hit or Whiff timeline. */
 export function getWindowAtFrame(
   move: MoveData | null,

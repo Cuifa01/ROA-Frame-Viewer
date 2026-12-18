@@ -41,6 +41,8 @@ export interface StageRenderOptions {
   simMove: boolean;
   flip: boolean;
   whiffMode: boolean;
+  showBranchWindows: boolean;
+  useAirSprite: boolean;
   showDummy: boolean;
   dummyPreset: DummyPresetId;
   dummyPose: DummyPose;
@@ -182,6 +184,25 @@ function hitboxIntersectsRect(
   return (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1;
 }
 
+function getPreviewDynamicHitbox(
+  move: MoveData,
+  opts: StageRenderOptions,
+): HitboxData | null {
+  if (opts.hoveredHitboxIndex !== null) {
+    const hovered = move.hitboxes.find(
+      (h) => h.index === opts.hoveredHitboxIndex && h.dynamicOnly,
+    );
+    if (hovered) return hovered;
+  }
+  if (opts.selectedHitboxIndex !== null) {
+    const selected = move.hitboxes.find(
+      (h) => h.index === opts.selectedHitboxIndex && h.dynamicOnly,
+    );
+    if (selected) return selected;
+  }
+  return null;
+}
+
 /** Returns indices of active hitboxes intersecting the reference dummy on the current frame. */
 export function getHitboxesHittingDummy(
   move: MoveData | null,
@@ -218,6 +239,14 @@ export function getHitboxesHittingDummy(
         ) {
           if (!hits.includes(p.hitbox.index)) hits.push(p.hitbox.index);
         }
+      }
+    }
+    const dynHb = getPreviewDynamicHitbox(move, opts);
+    if (dynHb && dynHb.w > 0 && dynHb.h > 0) {
+      const hx = (sim.dx + dynHb.x) * flip;
+      const hy = sim.dy + dynHb.y;
+      if (hitboxIntersectsRect(hx, hy, dynHb.w, dynHb.h, dynHb.shape, left, top, right, bottom)) {
+        if (!hits.includes(dynHb.index)) hits.push(dynHb.index);
       }
     }
   }
@@ -511,10 +540,14 @@ export function renderStage(
   ctx.scale(flip * z, z);
   ctx.imageSmoothingEnabled = false;
 
-  // 3. Character Sprite (with real colors.gml / init_shader.gml recoloring!)
-  if (opts.showSprite && move.sprite) {
+  // 3. Character Sprite (supports AG_AIR_SPRITE toggle + real colors.gml / init_shader.gml recoloring!)
+  const activeSprite = opts.useAirSprite && move.airSprite ? move.airSprite : move.sprite;
+  const activeSpriteOffset =
+    opts.useAirSprite && move.airSprite ? move.airSpriteOffset : move.spriteOffset;
+
+  if (opts.showSprite && activeSprite) {
     const sprSurface = surfaceCache.getSurfaceSync(
-      move.sprite,
+      activeSprite,
       {
         colorData: mod.colorData,
         paletteIndex: opts.paletteIndex,
@@ -524,25 +557,31 @@ export function renderStage(
       onSpriteReady,
     );
     if (sprSurface) {
-      const off = move.spriteOffset ?? [move.sprite.frameW / 2, move.sprite.frameH * 0.75];
-      drawSpriteFrame(ctx, sprSurface, move.sprite, sprFrameIdx, off, mod.drawScale);
+      const off = activeSpriteOffset ?? [activeSprite.frameW / 2, activeSprite.frameH * 0.75];
+      drawSpriteFrame(ctx, sprSurface, activeSprite, sprFrameIdx, off, mod.drawScale);
     }
   }
 
   // 4. Hurtbox overlay — drawn ON TOP of character sprite at 1x world scale so it is always visible!
+  const activeHurtboxSpr =
+    opts.useAirSprite && move.airHurtboxSprite ? move.airHurtboxSprite : move.hurtboxSprite;
+  const activeHurtboxOff =
+    opts.useAirSprite && move.airHurtboxSprite ? move.airHurtboxOffset : move.hurtboxOffset;
+
   if (opts.showHurtbox) {
-    if (move.hurtboxSprite) {
+    if (activeHurtboxSpr) {
       const hurtSurface = surfaceCache.getSurfaceSync(
-        move.hurtboxSprite,
+        activeHurtboxSpr,
         { colorData: null, paletteIndex: 0, rawMask: true, applyPalette: false },
         onSpriteReady,
       );
       if (hurtSurface) {
-        const off = move.hurtboxOffset ?? [move.hurtboxSprite.frameW / 2, move.hurtboxSprite.frameH];
-        const hFrame = move.hurtboxIsFallback ? 0 : sprFrameIdx;
+        const off = activeHurtboxOff ?? [activeHurtboxSpr.frameW / 2, activeHurtboxSpr.frameH];
+        const hFrame =
+          move.hurtboxIsFallback && !(opts.useAirSprite && move.airHurtboxSprite) ? 0 : sprFrameIdx;
         ctx.save();
         ctx.globalAlpha = opts.showSprite ? 0.45 : 0.78;
-        drawSpriteFrame(ctx, hurtSurface, move.hurtboxSprite, hFrame, off, 1);
+        drawSpriteFrame(ctx, hurtSurface, activeHurtboxSpr, hFrame, off, 1);
         ctx.restore();
       }
     } else if (move.builtinHurtbox) {
@@ -689,6 +728,71 @@ export function renderStage(
         ctx.fillText(tag, 0, -11.5);
         ctx.restore();
       }
+    }
+
+    // 6.5 Dynamic-only hitbox preview when clicked/hovered in the right inspector panel
+    const dynHb = getPreviewDynamicHitbox(move, opts);
+    if (dynHb && dynHb.w > 0 && dynHb.h > 0) {
+        const isProj = dynHb.type === 2;
+        const col = isProj ? PROJECTILE_COLOR : HITBOX_COLORS[(dynHb.index - 1) % HITBOX_COLORS.length];
+
+        if (isProj && dynHb.projectile?.sprite) {
+          const pSurf = surfaceCache.getSurfaceSync(
+            dynHb.projectile.sprite,
+            {
+              colorData: mod.colorData,
+              paletteIndex: opts.paletteIndex,
+              rawMask: opts.rawMask,
+              applyPalette: true,
+            },
+            onSpriteReady,
+          );
+          if (pSurf) {
+            const pOff = dynHb.projectile.spriteOffset ?? [
+              dynHb.projectile.sprite.frameW / 2,
+              dynHb.projectile.sprite.frameH / 2,
+            ];
+            ctx.save();
+            ctx.globalAlpha = 0.85;
+            ctx.translate(dynHb.x, dynHb.y);
+            drawSpriteFrame(ctx, pSurf, dynHb.projectile.sprite, 0, pOff, mod.drawScale);
+            ctx.restore();
+          }
+        }
+
+        ctx.save();
+        ctx.fillStyle = col.fill;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.2 / z;
+        ctx.setLineDash([5 / z, 3 / z]);
+        ctx.shadowColor = col.glow;
+        ctx.shadowBlur = 12;
+        drawHitboxShape(ctx, dynHb.x, dynHb.y, dynHb.w, dynHb.h, dynHb.shape);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        if (opts.showAngle) {
+          drawKnockbackArrow(ctx, dynHb.x, dynHb.y, dynHb, z);
+        }
+
+        ctx.save();
+        ctx.translate(dynHb.x, dynHb.y);
+        ctx.scale(flip / z, 1 / z);
+        ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const tag = `#${dynHb.index} DYN`;
+        const tw = Math.max(46, ctx.measureText(tag).width + 10);
+        drawRoundedRectPath(ctx, -tw / 2, -22, tw, 15, 3);
+        ctx.fillStyle = 'rgba(9, 11, 16, 0.88)';
+        ctx.fill();
+        ctx.strokeStyle = col.stroke;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#fde68a';
+        ctx.fillText(tag, 0, -14.5);
+        ctx.restore();
     }
   }
 
