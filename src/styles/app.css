@@ -149,14 +149,26 @@ code {
 
 .brand-text {
   display: flex;
-  align-items: center;
-  gap: 7px;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.15;
 }
 
 .brand-title {
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13.5px;
   letter-spacing: -0.01em;
+}
+
+.brand-author {
+  font-size: 10.5px;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 0.12s;
+}
+
+.brand-author:hover {
+  color: #f9a8d4;
 }
 
 .header-divider {
