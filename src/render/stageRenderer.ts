@@ -511,24 +511,7 @@ export function renderStage(
   ctx.scale(flip * z, z);
   ctx.imageSmoothingEnabled = false;
 
-  // 3. Hurtbox overlay (always 1x world scale in RoA!)
-  if (opts.showHurtbox && move.hurtboxSprite) {
-    const hurtSurface = surfaceCache.getSurfaceSync(
-      move.hurtboxSprite,
-      { colorData: null, paletteIndex: 0, rawMask: true, applyPalette: false },
-      onSpriteReady,
-    );
-    if (hurtSurface) {
-      const off = move.hurtboxOffset ?? [move.hurtboxSprite.frameW / 2, move.hurtboxSprite.frameH];
-      const hFrame = move.hurtboxIsFallback ? 0 : sprFrameIdx;
-      ctx.save();
-      ctx.globalAlpha = 0.34;
-      drawSpriteFrame(ctx, hurtSurface, move.hurtboxSprite, hFrame, off, 1);
-      ctx.restore();
-    }
-  }
-
-  // 4. Character Sprite (with real colors.gml / init_shader.gml recoloring!)
+  // 3. Character Sprite (with real colors.gml / init_shader.gml recoloring!)
   if (opts.showSprite && move.sprite) {
     const sprSurface = surfaceCache.getSurfaceSync(
       move.sprite,
@@ -543,6 +526,34 @@ export function renderStage(
     if (sprSurface) {
       const off = move.spriteOffset ?? [move.sprite.frameW / 2, move.sprite.frameH * 0.75];
       drawSpriteFrame(ctx, sprSurface, move.sprite, sprFrameIdx, off, mod.drawScale);
+    }
+  }
+
+  // 4. Hurtbox overlay — drawn ON TOP of character sprite at 1x world scale so it is always visible!
+  if (opts.showHurtbox) {
+    if (move.hurtboxSprite) {
+      const hurtSurface = surfaceCache.getSurfaceSync(
+        move.hurtboxSprite,
+        { colorData: null, paletteIndex: 0, rawMask: true, applyPalette: false },
+        onSpriteReady,
+      );
+      if (hurtSurface) {
+        const off = move.hurtboxOffset ?? [move.hurtboxSprite.frameW / 2, move.hurtboxSprite.frameH];
+        const hFrame = move.hurtboxIsFallback ? 0 : sprFrameIdx;
+        ctx.save();
+        ctx.globalAlpha = opts.showSprite ? 0.45 : 0.78;
+        drawSpriteFrame(ctx, hurtSurface, move.hurtboxSprite, hFrame, off, 1);
+        ctx.restore();
+      }
+    } else if (move.builtinHurtbox) {
+      const { w, h } = move.builtinHurtbox;
+      ctx.save();
+      ctx.fillStyle = opts.showSprite ? 'rgba(0, 255, 85, 0.34)' : 'rgba(0, 255, 85, 0.56)';
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 1.5 / z;
+      ctx.fillRect(-w / 2, -h, w, h);
+      ctx.strokeRect(-w / 2, -h, w, h);
+      ctx.restore();
     }
   }
 
