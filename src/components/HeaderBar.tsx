@@ -75,15 +75,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
           <div className="brand-text">
             <span className="brand-title">{t.appTitle}</span>
-            <a
-              className="brand-author"
-              href="https://github.com/Cuifa01/ROA-Frame-Viewer"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="ROA Frame Viewer by Nanami"
-            >
-              by Nanami
-            </a>
           </div>
         </div>
 

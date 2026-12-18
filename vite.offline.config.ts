@@ -82,7 +82,7 @@ function singleFileOfflinePlugin(): Plugin {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ROA Frame Viewer — by Nanami</title>${faviconTag}
+    <title>ROA Frame Viewer</title>${faviconTag}
     <style>${safeCss}</style>
   </head>
   <body>
