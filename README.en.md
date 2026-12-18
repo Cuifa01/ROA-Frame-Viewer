@@ -48,13 +48,13 @@ npm run build:offline  # Build standalone double-click dist-offline/ROA-Frame-Vi
   - **Batch import**: Tick checkboxes on multiple cards → **Import Selected**, or click **Import All Shown** (supports cancelling mid-way while keeping everything already loaded).
 - **ZIP Archives**: Click **Import ZIP** (supports selecting multiple `.zip` files at once) or drag `.zip` files directly onto the page.
 
-### 2. Search & Favorite Characters (`★`)
+### 2. Search, Favorites (`★`) & Two-Tier Local Cache
 - Press **`Ctrl + K`** (or click the top-left character switcher) to open the **Select Character** modal.
 - Search by **character name**, **author**, **numeric ID**, or **`config.ini` description keywords** (multi-word and space-tolerant).
-- Click the **star (`☆ / ★`)** on the left sidebar banner or any character card to favorite it:
-  - Favorited characters are automatically pinned to the top and filterable via **`★ Favorites`**.
-  - Their scripts and sprites are **automatically cached locally in browser `IndexedDB`**, so they restore automatically next time you open the tool without re-importing.
-  - Use **Export ★ / Import ★** in the modal header to back up or transfer your favorites list as JSON.
+- **All imported characters automatically persist locally in browser `IndexedDB`** using a two-tier lazy cache:
+  - Startup loads only a tiny metadata index plus the **single last-viewed character**, keeping boot instant even with 700+ cached characters.
+  - Every other imported character stays listed under **Imported** and loads on demand in ~15 ms when clicked (with per-card delete and Clear Imported).
+- Click the **star (`☆ / ★`)** on the left sidebar banner or any character card to favorite it, pinning it to the top and filtering via **`★ Favorites`** (with **Export ★ / Import ★** JSON backup).
 
 ### 3. Frame Data Summary Table & Exports
 
