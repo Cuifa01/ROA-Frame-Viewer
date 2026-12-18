@@ -5,6 +5,11 @@ import {
   getSimulatedOffset,
   getSpriteFrameIndex,
 } from '../engine/frameMath';
+import {
+  getDummyDimensions,
+  type DummyPose,
+  type DummyPresetId,
+} from '../engine/roaConstants';
 import type { HitboxData, MoveData, RoAMod, SpriteAsset } from '../engine/types';
 import type { SpriteSurface, SpriteSurfaceCache } from './paletteRenderer';
 
@@ -36,6 +41,11 @@ export interface StageRenderOptions {
   simMove: boolean;
   flip: boolean;
   whiffMode: boolean;
+  showDummy: boolean;
+  dummyPreset: DummyPresetId;
+  dummyPose: DummyPose;
+  dummyX: number;
+  dummyY: number;
   paletteIndex: number;
   rawMask: boolean;
   hoveredHitboxIndex: number | null;
@@ -148,6 +158,240 @@ function drawKnockbackArrow(
   ctx.restore();
 }
 
+function hitboxIntersectsRect(
+  hx: number,
+  hy: number,
+  hw: number,
+  hh: number,
+  shape: number,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+): boolean {
+  if (hw <= 0 || hh <= 0) return false;
+  const rx = hw / 2;
+  const ry = hh / 2;
+  if (shape === 1 || shape === 2) {
+    return hx + rx >= left && hx - rx <= right && hy + ry >= top && hy - ry <= bottom;
+  }
+  const closestX = Math.max(left, Math.min(hx, right));
+  const closestY = Math.max(top, Math.min(hy, bottom));
+  const dx = closestX - hx;
+  const dy = closestY - hy;
+  return (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1;
+}
+
+/** Returns indices of active hitboxes intersecting the reference dummy on the current frame. */
+export function getHitboxesHittingDummy(
+  move: MoveData | null,
+  frame: number,
+  opts: StageRenderOptions,
+): number[] {
+  if (!move || !opts.showDummy) return [];
+  const { w, h } = getDummyDimensions(opts.dummyPreset, opts.dummyPose);
+  const left = opts.dummyX - w / 2;
+  const right = opts.dummyX + w / 2;
+  const top = opts.dummyY - h;
+  const bottom = opts.dummyY;
+
+  const flip = opts.flip ? -1 : 1;
+  const sim = getSimulatedOffset(move, frame, opts.simMove, opts.whiffMode);
+  const hits: number[] = [];
+
+  if (opts.showHitbox) {
+    const melee = getActiveMeleeHitboxes(move, frame, opts.whiffMode);
+    for (const hb of melee) {
+      const hx = (sim.dx + hb.x) * flip;
+      const hy = sim.dy + hb.y;
+      if (hitboxIntersectsRect(hx, hy, hb.w, hb.h, hb.shape, left, top, right, bottom)) {
+        hits.push(hb.index);
+      }
+    }
+    if (opts.showProjectile) {
+      const projs = getActiveProjectiles(move, frame, opts.whiffMode);
+      for (const p of projs) {
+        const px = (sim.dx + p.x) * flip;
+        const py = sim.dy + p.y;
+        if (
+          hitboxIntersectsRect(px, py, p.hitbox.w, p.hitbox.h, p.hitbox.shape, left, top, right, bottom)
+        ) {
+          if (!hits.includes(p.hitbox.index)) hits.push(p.hitbox.index);
+        }
+      }
+    }
+  }
+  return hits;
+}
+
+function drawReferenceDummy(
+  ctx: CanvasRenderingContext2D,
+  originX: number,
+  originY: number,
+  z: number,
+  opts: StageRenderOptions,
+  hittingHbIndices: number[],
+): void {
+  const { w, h, preset } = getDummyDimensions(opts.dummyPreset, opts.dummyPose);
+  const isHit = hittingHbIndices.length > 0;
+  const isCrouch = opts.dummyPose === 'crouch';
+
+  const left = opts.dummyX - w / 2;
+  const right = opts.dummyX + w / 2;
+  const top = opts.dummyY - h;
+  const bottom = opts.dummyY;
+
+  const strokeColor = isHit ? '#fb7185' : preset.accent;
+  const fillColor = isHit ? 'rgba(244, 63, 94, 0.24)' : 'rgba(251, 146, 60, 0.13)';
+
+  ctx.save();
+  ctx.translate(originX, originY);
+  ctx.scale(z, z);
+
+  // Subtle horizontal height-comparison guide line across to character center X=0
+  const guideMinX = Math.min(0, left) - 14;
+  const guideMaxX = Math.max(0, right) + 14;
+  ctx.save();
+  ctx.strokeStyle = isHit ? 'rgba(251, 113, 133, 0.45)' : 'rgba(251, 191, 36, 0.34)';
+  ctx.lineWidth = 1 / z;
+  ctx.setLineDash([4 / z, 4 / z]);
+  ctx.beginPath();
+  ctx.moveTo(guideMinX, top);
+  ctx.lineTo(guideMaxX, top);
+  ctx.stroke();
+  ctx.restore();
+
+  // Vertical drop line when airborne
+  if (Math.abs(opts.dummyY) > 1) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.38)';
+    ctx.lineWidth = 1 / z;
+    ctx.setLineDash([2 / z, 3 / z]);
+    ctx.beginPath();
+    ctx.moveTo(opts.dummyX, bottom);
+    ctx.lineTo(opts.dummyX, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Hurtbox proportion rectangle (exact official world-pixel W x H)
+  ctx.save();
+  ctx.fillStyle = fillColor;
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = (isHit ? 2.2 : 1.5) / z;
+  if (isHit) {
+    ctx.shadowColor = 'rgba(244, 63, 94, 0.55)';
+    ctx.shadowBlur = 10;
+  } else {
+    ctx.setLineDash([5 / z, 3 / z]);
+  }
+  ctx.fillRect(left, top, w, h);
+  ctx.strokeRect(left, top, w, h);
+  ctx.restore();
+
+  // Minimalist geometric scarecrow / training dummy figure inside the box
+  ctx.save();
+  ctx.strokeStyle = isHit ? 'rgba(255, 228, 230, 0.75)' : 'rgba(248, 250, 252, 0.46)';
+  ctx.fillStyle = isHit ? 'rgba(251, 113, 133, 0.32)' : 'rgba(251, 146, 60, 0.20)';
+  ctx.lineWidth = 1.4 / z;
+  ctx.lineCap = 'round';
+
+  const headR = Math.max(4, Math.min(w * 0.21, h * (isCrouch ? 0.22 : 0.155)));
+  const headY = top + headR + h * 0.08;
+  const shoulderY = headY + headR + h * 0.09;
+  const armHalf = Math.min(w * 0.40, isCrouch ? w * 0.42 : w * 0.38);
+
+  // Center post
+  ctx.beginPath();
+  ctx.moveTo(opts.dummyX, bottom - 1);
+  ctx.lineTo(opts.dummyX, headY + headR);
+  ctx.stroke();
+
+  // Crossbar arms
+  ctx.beginPath();
+  ctx.moveTo(opts.dummyX - armHalf, shoulderY);
+  ctx.lineTo(opts.dummyX + armHalf, shoulderY);
+  ctx.stroke();
+
+  // Torso block
+  const torsoTop = shoulderY;
+  const torsoBot = bottom - h * 0.22;
+  const torsoHalf = Math.max(4, w * 0.16);
+  if (torsoBot > torsoTop + 3) {
+    ctx.beginPath();
+    ctx.moveTo(opts.dummyX - torsoHalf, torsoTop);
+    ctx.lineTo(opts.dummyX + torsoHalf, torsoTop);
+    ctx.lineTo(opts.dummyX + torsoHalf * 0.78, torsoBot);
+    ctx.lineTo(opts.dummyX - torsoHalf * 0.78, torsoBot);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Head
+  ctx.beginPath();
+  ctx.arc(opts.dummyX, headY, headR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Base stand tick
+  ctx.beginPath();
+  ctx.moveTo(opts.dummyX - 6, bottom);
+  ctx.lineTo(opts.dummyX + 6, bottom);
+  ctx.stroke();
+  ctx.restore();
+
+  // Crisp unscaled dimension & HIT badge above dummy
+  ctx.save();
+  ctx.translate(opts.dummyX, top);
+  ctx.scale(1 / z, 1 / z);
+  ctx.font = '600 10px "JetBrains Mono", Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const poseTag = isCrouch ? ' crouch' : '';
+  const dimLabel = `${preset.shortEn} · ${w}×${h}${poseTag}`;
+  const labelW = Math.max(106, ctx.measureText(dimLabel).width + 12);
+  drawRoundedRectPath(ctx, -labelW / 2, -20, labelW, 15, 4);
+  ctx.fillStyle = 'rgba(9, 11, 16, 0.84)';
+  ctx.fill();
+  ctx.strokeStyle = isHit ? 'rgba(251, 113, 133, 0.7)' : 'rgba(251, 146, 60, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = isHit ? '#fda4af' : preset.accent;
+  ctx.fillText(dimLabel, 0, -12.5);
+
+  if (isHit) {
+    const hitText = `HIT! ${hittingHbIndices.map((i) => `#${i}`).join(' ')}`;
+    const hitW = Math.max(54, ctx.measureText(hitText).width + 12);
+    drawRoundedRectPath(ctx, -hitW / 2, -39, hitW, 16, 4);
+    ctx.fillStyle = 'rgba(225, 29, 72, 0.92)';
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(hitText, 0, -31);
+  }
+  ctx.restore();
+
+  ctx.restore();
+}
+
+/** Hit-tests whether a stage-world cursor coordinate lies inside the reference dummy box. */
+export function hitTestReferenceDummy(
+  opts: StageRenderOptions,
+  worldX: number,
+  worldY: number,
+): boolean {
+  if (!opts.showDummy) return false;
+  const { w, h } = getDummyDimensions(opts.dummyPreset, opts.dummyPose);
+  const pad = 4 / Math.max(1, opts.zoom);
+  return (
+    worldX >= opts.dummyX - w / 2 - pad &&
+    worldX <= opts.dummyX + w / 2 + pad &&
+    worldY >= opts.dummyY - h - pad &&
+    worldY <= opts.dummyY + pad
+  );
+}
+
 export function renderStage(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -247,7 +491,14 @@ export function renderStage(
   ctx.lineTo(width, originY);
   ctx.stroke();
 
-  if (!mod || !move) return;
+  if (!mod || !move) {
+    if (opts.showDummy) {
+      drawReferenceDummy(ctx, originX, originY, z, opts, []);
+    }
+    return;
+  }
+
+  const dummyHits = opts.showDummy ? getHitboxesHittingDummy(move, frame, opts) : [];
 
   const flip = opts.flip ? -1 : 1;
   const sim = getSimulatedOffset(move, frame, opts.simMove, opts.whiffMode);
@@ -293,6 +544,16 @@ export function renderStage(
       const off = move.spriteOffset ?? [move.sprite.frameW / 2, move.sprite.frameH * 0.75];
       drawSpriteFrame(ctx, sprSurface, move.sprite, sprFrameIdx, off, mod.drawScale);
     }
+  }
+
+  // 4.5 Scale Reference Dummy (drawn cleanly in stage-world coordinates right above sprite, below hitboxes)
+  if (opts.showDummy) {
+    ctx.restore();
+    drawReferenceDummy(ctx, originX, originY, z, opts, dummyHits);
+    ctx.save();
+    ctx.translate(drawOriginX, drawOriginY);
+    ctx.scale(flip * z, z);
+    ctx.imageSmoothingEnabled = false;
   }
 
   // 5. Projectile trajectories & active projectiles

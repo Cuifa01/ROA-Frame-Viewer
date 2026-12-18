@@ -475,3 +475,100 @@ export const CANCEL_TYPE_LABELS: Record<number, { en: string; zh: string }> = {
   1: { en: 'Attack / Special', zh: '可普攻/特技取消' },
   2: { en: 'Jump / Attack', zh: '可跳跃/攻击取消' },
 };
+
+export type DummyPresetId = 'zetterburn' | 'ori' | 'orcane' | 'kragg' | 'etalus';
+export type DummyPose = 'idle' | 'crouch';
+
+export interface DummyPreset {
+  id: DummyPresetId;
+  labelZh: string;
+  labelEn: string;
+  shortZh: string;
+  shortEn: string;
+  idleW: number;
+  idleH: number;
+  crouchW: number;
+  crouchH: number;
+  accent: string;
+}
+
+/**
+ * Official Rivals of Aether base-cast hurtbox dimensions (world pixels, verified via Rivals Academy).
+ * Drawn purely with vector geometry (zero copyrighted game sprites) for scale & reach reference.
+ */
+export const DUMMY_PRESETS: DummyPreset[] = [
+  {
+    id: 'zetterburn',
+    labelZh: '火狮 Zetterburn（标准体型）',
+    labelEn: 'Zetterburn (Standard)',
+    shortZh: '火狮 Zetterburn',
+    shortEn: 'Zetterburn',
+    idleW: 42,
+    idleH: 59,
+    crouchW: 42,
+    crouchH: 36,
+    accent: '#fb923c',
+  },
+  {
+    id: 'ori',
+    labelZh: '奥日 Ori（小体型）',
+    labelEn: 'Ori (Small)',
+    shortZh: '奥日 Ori',
+    shortEn: 'Ori',
+    idleW: 47,
+    idleH: 49,
+    crouchW: 57,
+    crouchH: 27,
+    accent: '#38bdf8',
+  },
+  {
+    id: 'orcane',
+    labelZh: '水鲸 Orcane（低矮宽体型）',
+    labelEn: 'Orcane (Low / Wide)',
+    shortZh: '水鲸 Orcane',
+    shortEn: 'Orcane',
+    idleW: 61,
+    idleH: 44,
+    crouchW: 67,
+    crouchH: 27,
+    accent: '#22d3ee',
+  },
+  {
+    id: 'kragg',
+    labelZh: '地甲 Kragg（重型）',
+    labelEn: 'Kragg (Heavy)',
+    shortZh: '地甲 Kragg',
+    shortEn: 'Kragg',
+    idleW: 60,
+    idleH: 64,
+    crouchW: 60,
+    crouchH: 35,
+    accent: '#a3e635',
+  },
+  {
+    id: 'etalus',
+    labelZh: '冰熊 Etalus（超重型）',
+    labelEn: 'Etalus (Super Heavy)',
+    shortZh: '冰熊 Etalus',
+    shortEn: 'Etalus',
+    idleW: 80,
+    idleH: 64,
+    crouchW: 80,
+    crouchH: 34,
+    accent: '#60a5fa',
+  },
+];
+
+export const DUMMY_PRESET_MAP: Record<DummyPresetId, DummyPreset> = Object.fromEntries(
+  DUMMY_PRESETS.map((p) => [p.id, p]),
+) as Record<DummyPresetId, DummyPreset>;
+
+export function getDummyDimensions(
+  presetId: DummyPresetId,
+  pose: DummyPose,
+): { w: number; h: number; preset: DummyPreset } {
+  const preset = DUMMY_PRESET_MAP[presetId] ?? DUMMY_PRESETS[0];
+  return pose === 'crouch'
+    ? { w: preset.crouchW, h: preset.crouchH, preset }
+    : { w: preset.idleW, h: preset.idleH, preset };
+}

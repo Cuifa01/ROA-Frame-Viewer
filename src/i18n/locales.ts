@@ -38,8 +38,18 @@ export interface Translations {
     simMove: string;
     flip: string;
     whiff: string;
+    dummy: string;
+    dummyTitle: string;
     zoom: string;
     resetView: string;
+  };
+  dummyBar: {
+    label: string;
+    stand: string;
+    crouch: string;
+    overlap: string;
+    inFront: string;
+    dragHint: string;
   };
   palette: {
     label: string;
@@ -266,8 +276,18 @@ export const LOCALES: Record<Locale, Translations> = {
       simMove: '位移模拟',
       flip: '翻转',
       whiff: '挥空帧 (1.5×)',
+      dummy: '稻草人',
+      dummyTitle: '显示 / 隐藏参考体型稻草人（可比对角色身高体宽与招式命中）',
       zoom: '缩放',
       resetView: '重置视图',
+    },
+    dummyBar: {
+      label: '参考体型',
+      stand: '站立',
+      crouch: '下蹲',
+      overlap: '叠放 (0,0)',
+      inFront: '前方 (+56)',
+      dragHint: '可直接在画布拖动',
     },
     palette: {
       label: '皮肤配色',
@@ -492,8 +512,18 @@ export const LOCALES: Record<Locale, Translations> = {
       simMove: 'Sim Motion',
       flip: 'Flip',
       whiff: 'Whiff (1.5×)',
+      dummy: 'Dummy',
+      dummyTitle: 'Toggle scale reference dummy to compare character size & attack reach',
       zoom: 'Zoom',
       resetView: 'Reset View',
+    },
+    dummyBar: {
+      label: 'Scale Ref',
+      stand: 'Idle',
+      crouch: 'Crouch',
+      overlap: 'Overlap (0,0)',
+      inFront: 'Front (+56)',
+      dragHint: 'Drag dummy on canvas',
     },
     palette: {
       label: 'Palette',
