@@ -11,8 +11,8 @@ import {
   RefreshCw,
   Table2,
   Copy,
-  Layers,
 } from 'lucide-react';
+import brandIconUrl from '../assets/brand-icon.png';
 import type { RoAMod } from '../engine/types';
 import { useI18n } from '../i18n';
 
@@ -70,11 +70,20 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     <header className="app-header">
       <div className="header-left">
         <div className="brand-block">
-          <div className="brand-mark" aria-hidden="true">
-            <Layers size={16} />
+          <div className="brand-mark">
+            <img className="brand-icon-img" src={brandIconUrl} alt="ROA Frame Viewer" />
           </div>
           <div className="brand-text">
             <span className="brand-title">{t.appTitle}</span>
+            <a
+              className="brand-author"
+              href="https://github.com/Cuifa01/ROA-Frame-Viewer"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="ROA Frame Viewer by Nanami"
+            >
+              by Nanami
+            </a>
           </div>
         </div>
 

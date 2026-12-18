@@ -1,6 +1,6 @@
 # ROA Frame Viewer — 以太之战角色帧数据查看器
 
-**简体中文** | [**English**](README.en.md)
+**简体中文** | [**English**](README.en.md) · **作者：Nanami**
 
 开源、纯本地运行的 **《Rivals of Aether》（以太之战）创意工坊角色** 招式帧数据、判定框、受击框、弹道轨迹与 `colors.gml` 换色查看工具。
 
@@ -16,7 +16,7 @@
 ## 快速开始
 
 ### 方式一：单文件离线版
-1. 打开本仓库右侧 [**Releases 发布页**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases)，下载离线包 **[`ROA-Frame-Viewer-v1.0.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.0.0.zip)**（约 277 KB，解压后双击 `ROA-Frame-Viewer.html` 即可离线使用，附带简短 `使用说明.txt`）。
+1. 打开本仓库右侧 [**Releases 发布页**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases)，下载离线包 **[`ROA-Frame-Viewer-v1.1.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.1.0.zip)**（约 286 KB，解压后双击 `ROA-Frame-Viewer.html` 即可离线使用，附带简短 `使用说明.txt`）。
 
 ### 方式二：在线网页版
 - 直接打开网址即可使用：**https://cuifa01.github.io/ROA-Frame-Viewer/**
@@ -167,6 +167,7 @@ npm run stress-test -- --dir "<SteamLibrary>/steamapps/workshop/content/383980"
 
 ## 致谢与协议
 
+- 作者：**Nanami**（GitHub: [@Cuifa01](https://github.com/Cuifa01)）
 - [demo/ROA_Character_Template](demo/ROA_Character_Template) 基于社区维护的 [Rivals Assistant Character Template](https://github.com/Rivals-Workshop-Community-Projects/rivals-character-template)，仅作为无版权风险的默认演示角色。
 - 文档配图中使用了创意工坊角色 **Roland**（作者 `roboshyguy`，工坊 ID `3232004081`）作为界面演示案例；本仓库不包含任何第三方角色文件。
 - *Rivals of Aether* 为 Aether Studios 注册商标，本项目为独立开源社区工具，采用 [MIT 协议](LICENSE) 发布。
