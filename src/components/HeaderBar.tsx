@@ -75,7 +75,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
           <div className="brand-text">
             <span className="brand-title">{t.appTitle}</span>
-            <span className="brand-badge">P0+P1</span>
           </div>
         </div>
 
