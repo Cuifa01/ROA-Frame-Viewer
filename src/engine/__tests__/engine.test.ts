@@ -178,6 +178,14 @@ describe('Full parse of bundled demo/ROA_Character_Template', () => {
     // Verify colors.gml 6 palettes
     expect(mod.colorData).not.toBeNull();
     expect(mod.colorData!.numPalettes).toBe(6);
+
+    // Verify built-in hurtbox (ex_guy_hurt_box / ex_guy_crouch_box) and custom *_hurt sprite
+    const idleMove = mod.moves.find((m) => m.id === 'move_idle');
+    expect(idleMove?.builtinHurtbox).toEqual({ w: 42, h: 59, assetName: 'ex_guy_hurt_box' });
+    const crouchMove = mod.moves.find((m) => m.id === 'move_crouch');
+    expect(crouchMove?.builtinHurtbox).toEqual({ w: 42, h: 36, assetName: 'ex_guy_crouch_box' });
+    const ftiltMove = mod.moves.find((m) => m.id === 'ftilt');
+    expect(ftiltMove?.hurtboxSprite?.key).toBe('ftilt_hurt');
   });
 
   it('gracefully loads an unfinished WIP mod missing config.ini, load.gml, colors.gml, sprites, or windows', async () => {

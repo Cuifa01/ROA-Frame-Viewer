@@ -130,6 +130,12 @@ export interface DynamicScriptSnippet {
   code: string;
 }
 
+export interface BuiltinHurtboxSpec {
+  w: number;
+  h: number;
+  assetName: string;
+}
+
 export interface MoveData {
   id: string;
   nameKey: string; // canonical key e.g. 'ftilt' or raw stem
@@ -168,6 +174,7 @@ export interface MoveData {
   hurtboxSprite: SpriteAsset | null;
   hurtboxOffset: [number, number] | null;
   hurtboxIsFallback: boolean;
+  builtinHurtbox?: BuiltinHurtboxSpec | null;
   windows: AttackWindow[];
   hitboxes: HitboxData[];
   sourceFile: string;

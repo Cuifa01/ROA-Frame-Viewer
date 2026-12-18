@@ -16,6 +16,7 @@ import { computeActiveSpans } from './frameMath';
 import { computeAtlasGrid, readPngDimensions } from './pngSlicer';
 import type {
   AttackWindow,
+  BuiltinHurtboxSpec,
   CharacterStats,
   HitboxData,
   MoveCategoryKey,
@@ -25,6 +26,44 @@ import type {
   RoAMod,
   SpriteAsset,
 } from './types';
+
+/** Official RoA engine built-in hurtbox asset dimensions (world pixels, 1x scale). */
+function resolveBuiltinHurtboxAsset(assetName: string): BuiltinHurtboxSpec | null {
+  const k = assetName.toLowerCase().trim();
+  if (!k || k === 'empty_sprite') return null;
+  const known: Record<string, [number, number]> = {
+    ex_guy_hurt_box: [42, 59],
+    ex_guy_crouch_box: [42, 36],
+    ex_guy_hurtbox: [42, 59],
+    zetter_hurtbox: [42, 59],
+    zetter_crouchbox: [42, 36],
+    fire_hurtbox: [42, 59],
+    fire_crouchbox: [42, 36],
+    orca_hurtbox: [61, 44],
+    orca_crouchbox: [67, 27],
+    water_hurtbox: [61, 44],
+    water_crouchbox: [67, 27],
+    bug_hurtbox: [60, 64],
+    bug_crouchbox: [60, 35],
+    earth_hurtbox: [60, 64],
+    earth_crouchbox: [60, 35],
+    bear_hurtbox: [80, 64],
+    bear_crouchbox: [80, 34],
+    ice_hurtbox: [80, 64],
+    ice_crouchbox: [80, 34],
+    wolf_hurtbox: [75, 44],
+    wolf_crouchbox: [75, 27],
+    ori_hurtbox: [47, 49],
+    ori_crouchbox: [57, 27],
+  };
+  if (known[k]) {
+    const [w, h] = known[k];
+    return { w, h, assetName };
+  }
+  if (k.includes('crouch')) return { w: 42, h: 36, assetName };
+  if (k.includes('hurt')) return { w: 42, h: 59, assetName };
+  return null;
+}
 
 export interface ModFileSource {
   id: string;
@@ -457,14 +496,29 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     rollBackwardMax: numOrNull(vm, 'roll_backward_max'),
   };
 
-  // Detect default hurtbox sprite from init.gml or sprites/hurtbox_spr.png
+  // Detect default & crouch hurtbox sprites (local PNG or RoA built-in asset_get like ex_guy_hurt_box)
   let defaultHurtboxSprite: SpriteAsset | null = null;
+  let defaultBuiltinHurtbox: BuiltinHurtboxSpec | null = null;
   const initHurtRef = extractSpriteRefName(vm.getVar('hurtbox_spr'));
   if (initHurtRef && initHurtRef.kind === 'sprite') {
     defaultHurtboxSprite = sprites[initHurtRef.name.toLowerCase()] ?? null;
+  } else if (initHurtRef && initHurtRef.kind === 'asset') {
+    defaultBuiltinHurtbox = resolveBuiltinHurtboxAsset(initHurtRef.name);
   }
-  if (!defaultHurtboxSprite) {
+  if (!defaultHurtboxSprite && !defaultBuiltinHurtbox) {
     defaultHurtboxSprite = sprites['hurtbox_spr'] ?? sprites['hurtbox'] ?? sprites['idle_hurt'] ?? null;
+  }
+
+  let crouchHurtboxSprite: SpriteAsset | null = null;
+  let crouchBuiltinHurtbox: BuiltinHurtboxSpec | null = null;
+  const initCrouchRef = extractSpriteRefName(vm.getVar('crouchbox_spr'));
+  if (initCrouchRef && initCrouchRef.kind === 'sprite') {
+    crouchHurtboxSprite = sprites[initCrouchRef.name.toLowerCase()] ?? null;
+  } else if (initCrouchRef && initCrouchRef.kind === 'asset') {
+    crouchBuiltinHurtbox = resolveBuiltinHurtboxAsset(initCrouchRef.name);
+  }
+  if (!crouchHurtboxSprite && !crouchBuiltinHurtbox && sprites['crouchbox_spr']) {
+    crouchHurtboxSprite = sprites['crouchbox_spr'];
   }
 
   // 5. Execute scripts/load.gml
@@ -874,21 +928,28 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       }
     }
 
-    // Resolve hurtbox sprite with empty_sprite & default hurtbox fallback
+    // Resolve hurtbox sprite with empty_sprite, built-in asset_get & default hurtbox fallback
     const agHurtRef = extractSpriteRefName(av.get(AG_CONSTANTS.AG_HURTBOX_SPRITE));
     let hurtboxSprite: SpriteAsset | null = null;
+    let builtinHurtbox: BuiltinHurtboxSpec | null = null;
     let hurtboxIsFallback = false;
 
     if (agHurtRef && agHurtRef.kind === 'asset' && agHurtRef.name.toLowerCase() === 'empty_sprite') {
       hurtboxSprite = null; // Explicitly intangible / no hurtbox
+      builtinHurtbox = null;
     } else if (agHurtRef && agHurtRef.kind === 'sprite' && sprites[agHurtRef.name.toLowerCase()]) {
       hurtboxSprite = sprites[agHurtRef.name.toLowerCase()];
+    } else if (agHurtRef && agHurtRef.kind === 'asset') {
+      builtinHurtbox = resolveBuiltinHurtboxAsset(agHurtRef.name);
     } else if (sprites[`${stem.toLowerCase()}_hurt`]) {
       hurtboxSprite = sprites[`${stem.toLowerCase()}_hurt`];
     } else if (sprite && sprites[`${sprite.key}_hurt`]) {
       hurtboxSprite = sprites[`${sprite.key}_hurt`];
     } else if (defaultHurtboxSprite) {
       hurtboxSprite = defaultHurtboxSprite;
+      hurtboxIsFallback = true;
+    } else if (defaultBuiltinHurtbox) {
+      builtinHurtbox = defaultBuiltinHurtbox;
       hurtboxIsFallback = true;
     }
 
@@ -1040,6 +1101,7 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       hurtboxSprite,
       hurtboxOffset,
       hurtboxIsFallback,
+      builtinHurtbox,
       windows,
       hitboxes,
       sourceFile: bucket.sourceFile,
@@ -1064,6 +1126,15 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     const spd = animSpeedVars[mSp.key];
     const framesPerSpriteFrame = spd && spd > 0 ? Math.max(1, Math.round(1 / spd)) : 5;
     const totalF = sp.frames * framesPerSpriteFrame;
+
+    const movHurtSpr =
+      mSp.key === 'crouch'
+        ? (crouchHurtboxSprite ?? (crouchBuiltinHurtbox ? null : defaultHurtboxSprite))
+        : defaultHurtboxSprite;
+    const movBuiltinHurt =
+      mSp.key === 'crouch'
+        ? (crouchHurtboxSprite ? null : (crouchBuiltinHurtbox ?? defaultBuiltinHurtbox))
+        : (defaultHurtboxSprite ? null : defaultBuiltinHurtbox);
 
     moves.push({
       id: `move_${mSp.key}`,
@@ -1100,11 +1171,12 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       spriteOffsetIsFallback: !hasExplicitOff,
       airSprite: null,
       airSpriteOffset: null,
-      hurtboxSprite: defaultHurtboxSprite,
-      hurtboxOffset: defaultHurtboxSprite
-        ? (offsets[defaultHurtboxSprite.key] ?? [defaultHurtboxSprite.frameW / 2, defaultHurtboxSprite.frameH])
+      hurtboxSprite: movHurtSpr,
+      hurtboxOffset: movHurtSpr
+        ? (offsets[movHurtSpr.key] ?? [movHurtSpr.frameW / 2, movHurtSpr.frameH])
         : null,
-      hurtboxIsFallback: Boolean(defaultHurtboxSprite),
+      hurtboxIsFallback: Boolean(movHurtSpr || movBuiltinHurt),
+      builtinHurtbox: movBuiltinHurt,
       windows: [
         {
           index: 1,
