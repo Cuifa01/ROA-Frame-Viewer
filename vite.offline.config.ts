@@ -72,12 +72,17 @@ function singleFileOfflinePlugin(): Plugin {
       const safeJs = jsCode.replace(/<\/script/gi, '<\\/script');
       const safeCss = cssCode.replace(/<\/style/gi, '<\\/style');
 
+      const iconPath = path.resolve(__dirname, 'src', 'assets', 'brand-icon.png');
+      const faviconTag = fs.existsSync(iconPath)
+        ? `\n    <link rel="icon" type="image/png" href="data:image/png;base64,${fs.readFileSync(iconPath).toString('base64')}" />`
+        : '';
+
       const html = `<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ROA Frame Viewer — Offline Standalone</title>
+    <title>ROA Frame Viewer — by Nanami</title>${faviconTag}
     <style>${safeCss}</style>
   </head>
   <body>
