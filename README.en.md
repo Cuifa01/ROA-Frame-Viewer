@@ -20,7 +20,7 @@ An open-source, 100% client-side **Rivals of Aether (ROA) Workshop** character f
 - Your local mods are still parsed **100% locally in your browser** — nothing is ever uploaded.
 
 ### Option 2: Offline Single-File HTML (No Internet, No Node.js, No Server)
-1. Go to the [**Releases**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases) page and download **[`ROA-Frame-Viewer-v1.2.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.2.0.zip)** (~290 KB, containing `ROA-Frame-Viewer.html` and a quick-start `使用说明.txt`).
+1. Go to the [**Releases**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases) page and download **[`ROA-Frame-Viewer-v1.3.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.3.0.zip)** (~295 KB, containing `ROA-Frame-Viewer.html` and a quick-start `使用说明.txt`).
 2. Unzip and **double-click `ROA-Frame-Viewer.html`** to open it directly in Edge, Chrome, or Firefox.
 3. Click **Open Folder** or drag & drop your local ROA character folder / `.zip` onto the window.
 
@@ -104,6 +104,7 @@ npm run build:offline  # Build standalone double-click dist-offline/ROA-Frame-Vi
 | **Extra / Variants** | Throws (`AT_*THROW`) and custom/extra attacks (`AT_EXTRA_1..3`, custom IDs). |
 | **Movement** | Standard locomotion strips (`Idle`, `Walk`, `Dash`, `Jump`, `Parry`, `Roll`, `Air Dodge`, `Hurt`, etc.). |
 | **Unbound Sprites** | PNG strips in `sprites/` not yet referenced by any `.gml` script (great for previewing WIP art before coding). |
+| **Form / Variant Switcher** | Automatically appears below the character banner whenever a character's attack scripts branch on a shared flag/mode variable (`if (is_the_world)`, `get_synced_var(...) == ...`, `alt_cur == ...`, etc. — 100% generic AST detection), switching the full moveset, character stats, and Frame Table in place. |
 | **`F11`** (blue pill) | Startup frame — 1-indexed first frame an attack hitbox becomes active. |
 | **`29f`** (gray pill) | Total move duration in gameplay frames (at 60 FPS, on hit). |
 | Cyan sparkle icon | Move spawns one or more **Projectiles** (`HG_HITBOX_TYPE == 2`). |
@@ -122,7 +123,7 @@ npm run build:offline  # Build standalone double-click dist-offline/ROA-Frame-Vi
 | **Sim Motion** | Simulate window horizontal/vertical velocity displacement (`AG_WINDOW_HSPEED` / `VSPEED`). |
 | **Flip** | Horizontally mirror the character & hitboxes to face left. |
 | **Whiff (1.5×)** | Switch timeline & duration preview between **Hit** and **Whiff** (multiplies windows with `AG_WINDOW_HAS_WHIFFLAG` by `ceil(length × 1.5)`). |
-| **Air Sprite** | Automatically appears when a move defines `AG_AIR_SPRITE` (and optional `AG_HURTBOX_AIR_SPRITE`), switching between Ground and Air sprite + hurtbox layers. |
+| **Air / Alt Sprite** | Automatically appears when a move defines `AG_AIR_SPRITE` / `AG_HURTBOX_AIR_SPRITE` or dynamically swaps `AG_SPRITE` in `set_attack.gml` / `attack_update.gml` / `animation.gml`, switching sprite + paired hurtbox layers (and carrying into GIF exports). |
 | **Dummy** | Toggle a vector scale-reference dummy (official RoA hurtbox sizes: Zetterburn `42×59`, Ori, Orcane, Kragg, Etalus) with Idle/Crouch pose, overlap `(0,0)` size comparison, direct canvas dragging, and live `HIT!` collision detection. |
 
 ### Timeline Phase Colors

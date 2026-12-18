@@ -1,5 +1,11 @@
 import { parseGml } from './gml/parser';
+import type { GmlProgram } from './gml/ast';
 import { extractSpriteRefName, GmlVM, toNum, type GmlValue } from './gml/evaluator';
+import {
+  detectFormTriggers,
+  extractScriptAltSprites,
+  type FormTriggerSpec,
+} from './formDetector';
 import {
   AG_CONSTANTS,
   AT_CONSTANTS,
@@ -17,10 +23,12 @@ import { computeAtlasGrid, readPngDimensions } from './pngSlicer';
 import type {
   AttackWindow,
   BuiltinHurtboxSpec,
+  CharacterForm,
   CharacterStats,
   HitboxData,
   MoveCategoryKey,
   MoveData,
+  MoveSpriteVariant,
   ParseDiagnostic,
   ProjectileData,
   RoAMod,
@@ -290,338 +298,355 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
   const iconUrl = (await getUrlCI('icon.png')) ?? (await getUrlCI('result_small.png')) ?? null;
   const previewUrl = (await getUrlCI('preview.png')) ?? null;
 
-  // 3. Setup shared GML VM & RoA state grids
-  const vm = new GmlVM();
-  const offsets: Record<string, [number, number]> = {};
-  const explicitOffsets = new Set<string>();
-  const attackBuckets = new Map<number, RawAttackBucket>();
-  let currentAttackFile = 'scripts/init.gml';
-  let currentAttackRawSource = '';
-  let currentStemHint = '';
-
-  const getOrCreateBucket = (atkId: number): RawAttackBucket => {
-    let bucket = attackBuckets.get(atkId);
-    if (!bucket) {
-      const atkConst = AT_ID_TO_NAME[atkId] || `AT_CUSTOM_${atkId}`;
-      bucket = {
-        atkId,
-        atkConst,
-        sourceFile: currentAttackFile,
-        rawSource: currentAttackRawSource,
-        stemHint: currentStemHint,
-        attackValues: new Map(),
-        windows: new Map(),
-        hitboxes: new Map(),
-        numHitboxes: null,
-      };
-      attackBuckets.set(atkId, bucket);
-    }
-    return bucket;
-  };
-
-  // Wire sprite inspection builtins to REAL indexed sprites!
-  const lookupSpriteFromArg = (arg: GmlValue): SpriteAsset | null => {
-    const ref = extractSpriteRefName(arg);
-    if (!ref || ref.kind !== 'sprite') return null;
-    return sprites[ref.name.toLowerCase()] ?? null;
-  };
-  vm.setBuiltin('sprite_get_number', (a) => lookupSpriteFromArg(a[0])?.frames ?? 1);
-  vm.setBuiltin('sprite_get_width', (a) => lookupSpriteFromArg(a[0])?.frameW ?? 0);
-  vm.setBuiltin('sprite_get_height', (a) => lookupSpriteFromArg(a[0])?.frameH ?? 0);
-  vm.setBuiltin('sprite_get_xoffset', (a) => {
-    const sp = lookupSpriteFromArg(a[0]);
-    return sp ? (offsets[sp.key]?.[0] ?? 0) : 0;
-  });
-  vm.setBuiltin('sprite_get_yoffset', (a) => {
-    const sp = lookupSpriteFromArg(a[0]);
-    return sp ? (offsets[sp.key]?.[1] ?? 0) : 0;
-  });
-
-  // Wire attack grid builtins
-  vm.setBuiltin('set_attack_value', (a) => {
-    if (a.length < 3) return 0;
-    const atkId = getNumericKey(a[0]);
-    const agKey = getNumericKey(a[1]);
-    if (atkId === null || agKey === null) return 0;
-    getOrCreateBucket(atkId).attackValues.set(agKey, a[2]);
-    return 0;
-  });
-  vm.setBuiltin('get_attack_value', (a) => {
-    if (a.length < 2) return 0;
-    const atkId = getNumericKey(a[0]);
-    const agKey = getNumericKey(a[1]);
-    if (atkId === null || agKey === null) return 0;
-    return attackBuckets.get(atkId)?.attackValues.get(agKey) ?? 0;
-  });
-  vm.setBuiltin('reset_attack_value', (a) => {
-    if (a.length < 2) return 0;
-    const atkId = getNumericKey(a[0]);
-    const agKey = getNumericKey(a[1]);
-    if (atkId === null || agKey === null) return 0;
-    attackBuckets.get(atkId)?.attackValues.delete(agKey);
-    return 0;
-  });
-
-  vm.setBuiltin('set_window_value', (a) => {
-    if (a.length < 4) return 0;
-    const atkId = getNumericKey(a[0]);
-    const winIdx = getNumericKey(a[1]);
-    const agKey = getNumericKey(a[2]);
-    if (atkId === null || winIdx === null || agKey === null || winIdx < 0 || winIdx > 200) return 0;
-    const bucket = getOrCreateBucket(atkId);
-    let winMap = bucket.windows.get(winIdx);
-    if (!winMap) {
-      winMap = new Map();
-      bucket.windows.set(winIdx, winMap);
-    }
-    winMap.set(agKey, a[3]);
-    return 0;
-  });
-  vm.setBuiltin('get_window_value', (a) => {
-    if (a.length < 3) return 0;
-    const atkId = getNumericKey(a[0]);
-    const winIdx = getNumericKey(a[1]);
-    const agKey = getNumericKey(a[2]);
-    if (atkId === null || winIdx === null || agKey === null) return 0;
-    return attackBuckets.get(atkId)?.windows.get(winIdx)?.get(agKey) ?? 0;
-  });
-  vm.setBuiltin('reset_window_value', (a) => {
-    if (a.length < 3) return 0;
-    const atkId = getNumericKey(a[0]);
-    const winIdx = getNumericKey(a[1]);
-    const agKey = getNumericKey(a[2]);
-    if (atkId === null || winIdx === null || agKey === null) return 0;
-    attackBuckets.get(atkId)?.windows.get(winIdx)?.delete(agKey);
-    return 0;
-  });
-
-  vm.setBuiltin('set_num_hitboxes', (a) => {
-    if (a.length < 2) return 0;
-    const atkId = getNumericKey(a[0]);
-    const num = getNumericKey(a[1]);
-    if (atkId === null || num === null) return 0;
-    getOrCreateBucket(atkId).numHitboxes = Math.max(0, num);
-    return 0;
-  });
-  vm.setBuiltin('get_num_hitboxes', (a) => {
-    const atkId = getNumericKey(a[0]);
-    if (atkId === null) return 0;
-    const b = attackBuckets.get(atkId);
-    if (!b) return 0;
-    return b.numHitboxes ?? b.hitboxes.size;
-  });
-
-  vm.setBuiltin('set_hitbox_value', (a) => {
-    if (a.length < 4) return 0;
-    const atkId = getNumericKey(a[0]);
-    const hbIdx = getNumericKey(a[1]);
-    const hgKey = getNumericKey(a[2]);
-    if (atkId === null || hbIdx === null || hgKey === null || hbIdx < 0 || hbIdx > 200) return 0;
-    const bucket = getOrCreateBucket(atkId);
-    let hbMap = bucket.hitboxes.get(hbIdx);
-    if (!hbMap) {
-      hbMap = new Map();
-      bucket.hitboxes.set(hbIdx, hbMap);
-    }
-    hbMap.set(hgKey, a[3]);
-    return 0;
-  });
-  vm.setBuiltin('get_hitbox_value', (a) => {
-    if (a.length < 3) return 0;
-    const atkId = getNumericKey(a[0]);
-    const hbIdx = getNumericKey(a[1]);
-    const hgKey = getNumericKey(a[2]);
-    if (atkId === null || hbIdx === null || hgKey === null) return 0;
-    const bucket = attackBuckets.get(atkId);
-    if (!bucket) return 0;
-    return resolveHitboxValueWithInheritance(bucket.hitboxes, hbIdx, hgKey).value ?? 0;
-  });
-  vm.setBuiltin('reset_hitbox_value', (a) => {
-    if (a.length < 3) return 0;
-    const atkId = getNumericKey(a[0]);
-    const hbIdx = getNumericKey(a[1]);
-    const hgKey = getNumericKey(a[2]);
-    if (atkId === null || hbIdx === null || hgKey === null) return 0;
-    attackBuckets.get(atkId)?.hitboxes.get(hbIdx)?.delete(hgKey);
-    return 0;
-  });
-
-  // 4. Execute scripts/init.gml
+  // 3. Pre-load & parse scripts ONCE so multi-form passes reuse cached ASTs cleanly
   const cfgSmallSprites = cfg['small sprites'] === '1';
-  vm.setVar('small_sprites', cfgSmallSprites ? 1 : 0);
-  vm.setVar('player', 1);
-
   const initText = await readTextCI('scripts/init.gml');
+  let initProg: GmlProgram | null = null;
   if (initText) {
-    currentAttackFile = 'scripts/init.gml';
-    currentAttackRawSource = initText;
-    const initProg = parseGml(initText);
+    initProg = parseGml(initText);
     for (const err of initProg.errors.slice(0, 5)) {
       diagnostics.push({ level: 'warn', file: 'scripts/init.gml', message: err });
     }
-    vm.run(initProg, { maxSteps: 100_000 });
   }
-
-  const smallSprites = Boolean(cfgSmallSprites || toNum(vm.getVar('small_sprites'), 0) > 0.5);
-  const drawScale = smallSprites ? 2 : 1;
-
-  // Extract character stats from init.gml
-  const stats: CharacterStats = {
-    charHeight: numOrNull(vm, 'char_height'),
-    knockbackAdj: numOrNull(vm, 'knockback_adj'),
-    walkSpeed: numOrNull(vm, 'walk_speed'),
-    walkAccel: numOrNull(vm, 'walk_accel'),
-    initialDashSpeed: numOrNull(vm, 'initial_dash_speed'),
-    initialDashTime: numOrNull(vm, 'initial_dash_time'),
-    dashSpeed: numOrNull(vm, 'dash_speed'),
-    groundFriction: numOrNull(vm, 'ground_friction'),
-    airAccel: numOrNull(vm, 'air_accel'),
-    airMaxSpeed: numOrNull(vm, 'air_max_speed'),
-    airFriction: numOrNull(vm, 'air_friction'),
-    gravitySpeed: numOrNull(vm, 'gravity_speed'),
-    hitstunGrav: numOrNull(vm, 'hitstun_grav'),
-    maxFall: numOrNull(vm, 'max_fall'),
-    fastFall: numOrNull(vm, 'fast_fall'),
-    jumpSpeed: numOrNull(vm, 'jump_speed'),
-    shortHopSpeed: numOrNull(vm, 'short_hop_speed'),
-    djumpSpeed: numOrNull(vm, 'djump_speed'),
-    maxDjumps: numOrNull(vm, 'max_djumps'),
-    walljumpHsp: numOrNull(vm, 'walljump_hsp'),
-    walljumpVsp: numOrNull(vm, 'walljump_vsp'),
-    jumpStartTime: numOrNull(vm, 'jump_start_time'),
-    waveLandTime: numOrNull(vm, 'wave_land_time'),
-    waveLandAdj: numOrNull(vm, 'wave_land_adj'),
-    airDodgeSpeed: numOrNull(vm, 'air_dodge_speed'),
-    rollForwardMax: numOrNull(vm, 'roll_forward_max'),
-    rollBackwardMax: numOrNull(vm, 'roll_backward_max'),
-  };
-
-  // Detect default & crouch hurtbox sprites (local PNG or RoA built-in asset_get like ex_guy_hurt_box)
-  let defaultHurtboxSprite: SpriteAsset | null = null;
-  let defaultBuiltinHurtbox: BuiltinHurtboxSpec | null = null;
-  const initHurtRef = extractSpriteRefName(vm.getVar('hurtbox_spr'));
-  if (initHurtRef && initHurtRef.kind === 'sprite') {
-    defaultHurtboxSprite = sprites[initHurtRef.name.toLowerCase()] ?? null;
-  } else if (initHurtRef && initHurtRef.kind === 'asset') {
-    defaultBuiltinHurtbox = resolveBuiltinHurtboxAsset(initHurtRef.name);
-  }
-  if (!defaultHurtboxSprite && !defaultBuiltinHurtbox) {
-    defaultHurtboxSprite = sprites['hurtbox_spr'] ?? sprites['hurtbox'] ?? sprites['idle_hurt'] ?? null;
-  }
-
-  let crouchHurtboxSprite: SpriteAsset | null = null;
-  let crouchBuiltinHurtbox: BuiltinHurtboxSpec | null = null;
-  const initCrouchRef = extractSpriteRefName(vm.getVar('crouchbox_spr'));
-  if (initCrouchRef && initCrouchRef.kind === 'sprite') {
-    crouchHurtboxSprite = sprites[initCrouchRef.name.toLowerCase()] ?? null;
-  } else if (initCrouchRef && initCrouchRef.kind === 'asset') {
-    crouchBuiltinHurtbox = resolveBuiltinHurtboxAsset(initCrouchRef.name);
-  }
-  if (!crouchHurtboxSprite && !crouchBuiltinHurtbox && sprites['crouchbox_spr']) {
-    crouchHurtboxSprite = sprites['crouchbox_spr'];
-  }
-
-  // 5. Execute scripts/load.gml
-  vm.setBuiltin('sprite_change_offset', (a) => {
-    if (a.length < 3) return 0;
-    const rawName = extractSpriteRefName(a[0])?.name ?? String(a[0] ?? '');
-    if (!rawName) return 0;
-    const ox = toNum(a[1], NaN);
-    const oy = toNum(a[2], NaN);
-    if (!Number.isFinite(ox) || !Number.isFinite(oy)) return 0;
-
-    const key = rawName.toLowerCase();
-    offsets[key] = [ox, oy];
-    explicitOffsets.add(key);
-
-    // 4th parameter `apply_to_hurtbox`: defaults to true in RoA if omitted? No, RoA's 4th param is optional boolean `apply_to_hurt` (default false)
-    const applyHurt = a.length >= 4 && toNum(a[3], 0) > 0.5;
-    if (applyHurt) {
-      const hKey = `${key}_hurt`;
-      if (!explicitOffsets.has(hKey)) {
-        offsets[hKey] = [ox * drawScale, oy * drawScale];
-      }
-    }
-    return 0;
-  });
-  vm.setBuiltin('sprite_change_collision_mask', () => 0);
 
   const loadText = await readTextCI('scripts/load.gml');
+  let loadProg: GmlProgram | null = null;
   if (loadText) {
-    const loadProg = parseGml(loadText);
+    loadProg = parseGml(loadText);
     for (const err of loadProg.errors.slice(0, 5)) {
       diagnostics.push({ level: 'warn', file: 'scripts/load.gml', message: err });
     }
-    vm.run(loadProg, { maxSteps: 80_000, resetDefines: true });
   }
 
-  // 6. Parse colors.gml & init_shader.gml
   const colorsText = await readTextCI('scripts/colors.gml');
   const initShaderText = await readTextCI('scripts/init_shader.gml');
-  const colorData = parseColorsAndShader(colorsText, initShaderText, vm.instanceVars);
 
-  // 7. Read dynamic scripts for snippet extraction
   const dynamicScriptsMap: Record<string, string> = {};
   for (const dynPath of DYNAMIC_SCRIPT_FILES) {
     const txt = await readTextCI(dynPath);
     if (txt) dynamicScriptsMap[dynPath] = txt;
   }
 
-  // 8. Execute all scripts/attacks/*.gml
   const attackFiles = allPaths
     .map((p) => p.replace(/\\/g, '/').replace(/^\/+/, ''))
     .filter((p) => /^scripts\/attacks\/[^/]+\.gml$/i.test(p))
     .sort();
 
-  let attackFilesParsed = 0;
+  const parsedAttacks: Array<{ path: string; stem: string; raw: string; program: GmlProgram }> = [];
   for (const atkPath of attackFiles) {
     const raw = await source.readText(atkPath);
     if (!raw) continue;
-    const stem = atkPath
-      .slice(atkPath.lastIndexOf('/') + 1)
-      .replace(/\.gml$/i, '');
-
-    currentAttackFile = atkPath;
-    currentAttackRawSource = raw;
-    currentStemHint = stem;
-
-    const beforeBuckets = new Set(attackBuckets.keys());
-    const prog = parseGml(raw);
-    if (prog.errors.length > 0) {
-      for (const err of prog.errors.slice(0, 3)) {
+    const stem = atkPath.slice(atkPath.lastIndexOf('/') + 1).replace(/\.gml$/i, '');
+    const program = parseGml(raw);
+    if (program.errors.length > 0) {
+      for (const err of program.errors.slice(0, 3)) {
         diagnostics.push({ level: 'warn', file: atkPath, message: err });
       }
     }
-
-    vm.run(prog, { maxSteps: 100_000, resetDefines: true });
-
-    // Record source file for any newly touched buckets (and if an existing bucket was updated by this file, attribute it)
-    const canonicalAtkConst = `AT_${stem.toUpperCase()}`;
-    const expectedAtkId = AT_CONSTANTS[canonicalAtkConst];
-    let touchedAny = false;
-    for (const [id, b] of attackBuckets.entries()) {
-      if (!beforeBuckets.has(id)) {
-        b.sourceFile = atkPath;
-        b.rawSource = raw;
-        b.stemHint = stem;
-        touchedAny = true;
-      }
-    }
-    if (!touchedAny && expectedAtkId !== undefined && attackBuckets.has(expectedAtkId)) {
-      const b = attackBuckets.get(expectedAtkId)!;
-      b.sourceFile = atkPath;
-      b.rawSource = raw;
-      b.stemHint = stem;
-      touchedAny = true;
-    }
-
-    if (touchedAny || prog.errors.length === 0) {
-      attackFilesParsed++;
-    }
+    parsedAttacks.push({ path: atkPath, stem, raw, program });
   }
 
-  // 9. Build MoveData objects from attackBuckets
-  const moves: MoveData[] = [];
+  // Reusable execution pass (Pass 0 = default, optional Pass 1..N = detected multi-form/Stand branches)
+  const executePass = (override?: FormTriggerSpec) => {
+    const vm = new GmlVM();
+    const offsets: Record<string, [number, number]> = {};
+    const explicitOffsets = new Set<string>();
+    const attackBuckets = new Map<number, RawAttackBucket>();
+    let currentAttackFile = 'scripts/init.gml';
+    let currentAttackRawSource = '';
+    let currentStemHint = '';
+
+    const getOrCreateBucket = (atkId: number): RawAttackBucket => {
+      let bucket = attackBuckets.get(atkId);
+      if (!bucket) {
+        const atkConst = AT_ID_TO_NAME[atkId] || `AT_CUSTOM_${atkId}`;
+        bucket = {
+          atkId,
+          atkConst,
+          sourceFile: currentAttackFile,
+          rawSource: currentAttackRawSource,
+          stemHint: currentStemHint,
+          attackValues: new Map(),
+          windows: new Map(),
+          hitboxes: new Map(),
+          numHitboxes: null,
+        };
+        attackBuckets.set(atkId, bucket);
+      }
+      return bucket;
+    };
+
+    // Wire sprite inspection builtins to REAL indexed sprites!
+    const lookupSpriteFromArg = (arg: GmlValue): SpriteAsset | null => {
+      const ref = extractSpriteRefName(arg);
+      if (!ref || ref.kind !== 'sprite') return null;
+      return sprites[ref.name.toLowerCase()] ?? null;
+    };
+    vm.setBuiltin('sprite_get_number', (a) => lookupSpriteFromArg(a[0])?.frames ?? 1);
+    vm.setBuiltin('sprite_get_width', (a) => lookupSpriteFromArg(a[0])?.frameW ?? 0);
+    vm.setBuiltin('sprite_get_height', (a) => lookupSpriteFromArg(a[0])?.frameH ?? 0);
+    vm.setBuiltin('sprite_get_xoffset', (a) => {
+      const sp = lookupSpriteFromArg(a[0]);
+      return sp ? (offsets[sp.key]?.[0] ?? 0) : 0;
+    });
+    vm.setBuiltin('sprite_get_yoffset', (a) => {
+      const sp = lookupSpriteFromArg(a[0]);
+      return sp ? (offsets[sp.key]?.[1] ?? 0) : 0;
+    });
+
+    // Apply form/variant override BEFORE running init.gml & attacks
+    if (override) {
+      if (override.kind === 'var') {
+        vm.lockVar(override.varName, override.value);
+      } else if (override.kind === 'synced_var') {
+        vm.setBuiltin('get_synced_var', () => override.value);
+      } else if (override.kind === 'player_color') {
+        vm.setBuiltin('get_player_color', () => override.value);
+      }
+    }
+
+    // Wire attack grid builtins
+    vm.setBuiltin('set_attack_value', (a) => {
+      if (a.length < 3) return 0;
+      const atkId = getNumericKey(a[0]);
+      const agKey = getNumericKey(a[1]);
+      if (atkId === null || agKey === null) return 0;
+      getOrCreateBucket(atkId).attackValues.set(agKey, a[2]);
+      return 0;
+    });
+    vm.setBuiltin('get_attack_value', (a) => {
+      if (a.length < 2) return 0;
+      const atkId = getNumericKey(a[0]);
+      const agKey = getNumericKey(a[1]);
+      if (atkId === null || agKey === null) return 0;
+      return attackBuckets.get(atkId)?.attackValues.get(agKey) ?? 0;
+    });
+    vm.setBuiltin('reset_attack_value', (a) => {
+      if (a.length < 2) return 0;
+      const atkId = getNumericKey(a[0]);
+      const agKey = getNumericKey(a[1]);
+      if (atkId === null || agKey === null) return 0;
+      attackBuckets.get(atkId)?.attackValues.delete(agKey);
+      return 0;
+    });
+
+    vm.setBuiltin('set_window_value', (a) => {
+      if (a.length < 4) return 0;
+      const atkId = getNumericKey(a[0]);
+      const winIdx = getNumericKey(a[1]);
+      const agKey = getNumericKey(a[2]);
+      if (atkId === null || winIdx === null || agKey === null || winIdx < 0 || winIdx > 200) return 0;
+      const bucket = getOrCreateBucket(atkId);
+      let winMap = bucket.windows.get(winIdx);
+      if (!winMap) {
+        winMap = new Map();
+        bucket.windows.set(winIdx, winMap);
+      }
+      winMap.set(agKey, a[3]);
+      return 0;
+    });
+    vm.setBuiltin('get_window_value', (a) => {
+      if (a.length < 3) return 0;
+      const atkId = getNumericKey(a[0]);
+      const winIdx = getNumericKey(a[1]);
+      const agKey = getNumericKey(a[2]);
+      if (atkId === null || winIdx === null || agKey === null) return 0;
+      return attackBuckets.get(atkId)?.windows.get(winIdx)?.get(agKey) ?? 0;
+    });
+    vm.setBuiltin('reset_window_value', (a) => {
+      if (a.length < 3) return 0;
+      const atkId = getNumericKey(a[0]);
+      const winIdx = getNumericKey(a[1]);
+      const agKey = getNumericKey(a[2]);
+      if (atkId === null || winIdx === null || agKey === null) return 0;
+      attackBuckets.get(atkId)?.windows.get(winIdx)?.delete(agKey);
+      return 0;
+    });
+
+    vm.setBuiltin('set_num_hitboxes', (a) => {
+      if (a.length < 2) return 0;
+      const atkId = getNumericKey(a[0]);
+      const num = getNumericKey(a[1]);
+      if (atkId === null || num === null) return 0;
+      getOrCreateBucket(atkId).numHitboxes = Math.max(0, num);
+      return 0;
+    });
+    vm.setBuiltin('get_num_hitboxes', (a) => {
+      const atkId = getNumericKey(a[0]);
+      if (atkId === null) return 0;
+      const b = attackBuckets.get(atkId);
+      if (!b) return 0;
+      return b.numHitboxes ?? b.hitboxes.size;
+    });
+
+    vm.setBuiltin('set_hitbox_value', (a) => {
+      if (a.length < 4) return 0;
+      const atkId = getNumericKey(a[0]);
+      const hbIdx = getNumericKey(a[1]);
+      const hgKey = getNumericKey(a[2]);
+      if (atkId === null || hbIdx === null || hgKey === null || hbIdx < 0 || hbIdx > 200) return 0;
+      const bucket = getOrCreateBucket(atkId);
+      let hbMap = bucket.hitboxes.get(hbIdx);
+      if (!hbMap) {
+        hbMap = new Map();
+        bucket.hitboxes.set(hbIdx, hbMap);
+      }
+      hbMap.set(hgKey, a[3]);
+      return 0;
+    });
+    vm.setBuiltin('get_hitbox_value', (a) => {
+      if (a.length < 3) return 0;
+      const atkId = getNumericKey(a[0]);
+      const hbIdx = getNumericKey(a[1]);
+      const hgKey = getNumericKey(a[2]);
+      if (atkId === null || hbIdx === null || hgKey === null) return 0;
+      const bucket = attackBuckets.get(atkId);
+      if (!bucket) return 0;
+      return resolveHitboxValueWithInheritance(bucket.hitboxes, hbIdx, hgKey).value ?? 0;
+    });
+    vm.setBuiltin('reset_hitbox_value', (a) => {
+      if (a.length < 3) return 0;
+      const atkId = getNumericKey(a[0]);
+      const hbIdx = getNumericKey(a[1]);
+      const hgKey = getNumericKey(a[2]);
+      if (atkId === null || hbIdx === null || hgKey === null) return 0;
+      attackBuckets.get(atkId)?.hitboxes.get(hbIdx)?.delete(hgKey);
+      return 0;
+    });
+
+    // 4. Execute scripts/init.gml
+    vm.setVar('small_sprites', cfgSmallSprites ? 1 : 0);
+    vm.setVar('player', 1);
+
+    if (initProg && initText) {
+      currentAttackFile = 'scripts/init.gml';
+      currentAttackRawSource = initText;
+      vm.run(initProg, { maxSteps: 100_000 });
+    }
+
+    const smallSprites = Boolean(cfgSmallSprites || toNum(vm.getVar('small_sprites'), 0) > 0.5);
+    const drawScale = smallSprites ? 2 : 1;
+
+    // Extract character stats from init.gml
+    const stats: CharacterStats = {
+      charHeight: numOrNull(vm, 'char_height'),
+      knockbackAdj: numOrNull(vm, 'knockback_adj'),
+      walkSpeed: numOrNull(vm, 'walk_speed'),
+      walkAccel: numOrNull(vm, 'walk_accel'),
+      initialDashSpeed: numOrNull(vm, 'initial_dash_speed'),
+      initialDashTime: numOrNull(vm, 'initial_dash_time'),
+      dashSpeed: numOrNull(vm, 'dash_speed'),
+      groundFriction: numOrNull(vm, 'ground_friction'),
+      airAccel: numOrNull(vm, 'air_accel'),
+      airMaxSpeed: numOrNull(vm, 'air_max_speed'),
+      airFriction: numOrNull(vm, 'air_friction'),
+      gravitySpeed: numOrNull(vm, 'gravity_speed'),
+      hitstunGrav: numOrNull(vm, 'hitstun_grav'),
+      maxFall: numOrNull(vm, 'max_fall'),
+      fastFall: numOrNull(vm, 'fast_fall'),
+      jumpSpeed: numOrNull(vm, 'jump_speed'),
+      shortHopSpeed: numOrNull(vm, 'short_hop_speed'),
+      djumpSpeed: numOrNull(vm, 'djump_speed'),
+      maxDjumps: numOrNull(vm, 'max_djumps'),
+      walljumpHsp: numOrNull(vm, 'walljump_hsp'),
+      walljumpVsp: numOrNull(vm, 'walljump_vsp'),
+      jumpStartTime: numOrNull(vm, 'jump_start_time'),
+      waveLandTime: numOrNull(vm, 'wave_land_time'),
+      waveLandAdj: numOrNull(vm, 'wave_land_adj'),
+      airDodgeSpeed: numOrNull(vm, 'air_dodge_speed'),
+      rollForwardMax: numOrNull(vm, 'roll_forward_max'),
+      rollBackwardMax: numOrNull(vm, 'roll_backward_max'),
+    };
+
+    // Detect default & crouch hurtbox sprites (local PNG or RoA built-in asset_get like ex_guy_hurt_box)
+    let defaultHurtboxSprite: SpriteAsset | null = null;
+    let defaultBuiltinHurtbox: BuiltinHurtboxSpec | null = null;
+    const initHurtRef = extractSpriteRefName(vm.getVar('hurtbox_spr'));
+    if (initHurtRef && initHurtRef.kind === 'sprite') {
+      defaultHurtboxSprite = sprites[initHurtRef.name.toLowerCase()] ?? null;
+    } else if (initHurtRef && initHurtRef.kind === 'asset') {
+      defaultBuiltinHurtbox = resolveBuiltinHurtboxAsset(initHurtRef.name);
+    }
+    if (!defaultHurtboxSprite && !defaultBuiltinHurtbox) {
+      defaultHurtboxSprite = sprites['hurtbox_spr'] ?? sprites['hurtbox'] ?? sprites['idle_hurt'] ?? null;
+    }
+
+    let crouchHurtboxSprite: SpriteAsset | null = null;
+    let crouchBuiltinHurtbox: BuiltinHurtboxSpec | null = null;
+    const initCrouchRef = extractSpriteRefName(vm.getVar('crouchbox_spr'));
+    if (initCrouchRef && initCrouchRef.kind === 'sprite') {
+      crouchHurtboxSprite = sprites[initCrouchRef.name.toLowerCase()] ?? null;
+    } else if (initCrouchRef && initCrouchRef.kind === 'asset') {
+      crouchBuiltinHurtbox = resolveBuiltinHurtboxAsset(initCrouchRef.name);
+    }
+    if (!crouchHurtboxSprite && !crouchBuiltinHurtbox && sprites['crouchbox_spr']) {
+      crouchHurtboxSprite = sprites['crouchbox_spr'];
+    }
+
+    // 5. Execute scripts/load.gml
+    vm.setBuiltin('sprite_change_offset', (a) => {
+      if (a.length < 3) return 0;
+      const rawName = extractSpriteRefName(a[0])?.name ?? String(a[0] ?? '');
+      if (!rawName) return 0;
+      const ox = toNum(a[1], NaN);
+      const oy = toNum(a[2], NaN);
+      if (!Number.isFinite(ox) || !Number.isFinite(oy)) return 0;
+
+      const key = rawName.toLowerCase();
+      offsets[key] = [ox, oy];
+      explicitOffsets.add(key);
+
+      const applyHurt = a.length >= 4 && toNum(a[3], 0) > 0.5;
+      if (applyHurt) {
+        const hKey = `${key}_hurt`;
+        if (!explicitOffsets.has(hKey)) {
+          offsets[hKey] = [ox * drawScale, oy * drawScale];
+        }
+      }
+      return 0;
+    });
+    vm.setBuiltin('sprite_change_collision_mask', () => 0);
+
+    if (loadProg) {
+      vm.run(loadProg, { maxSteps: 80_000, resetDefines: true });
+    }
+
+    // 8. Execute all cached scripts/attacks/*.gml ASTs
+    let attackFilesParsed = 0;
+    for (const entry of parsedAttacks) {
+      currentAttackFile = entry.path;
+      currentAttackRawSource = entry.raw;
+      currentStemHint = entry.stem;
+
+      const beforeBuckets = new Set(attackBuckets.keys());
+      vm.run(entry.program, { maxSteps: 100_000, resetDefines: true });
+
+      const canonicalAtkConst = `AT_${entry.stem.toUpperCase()}`;
+      const expectedAtkId = AT_CONSTANTS[canonicalAtkConst];
+      let touchedAny = false;
+      for (const [id, b] of attackBuckets.entries()) {
+        if (!beforeBuckets.has(id)) {
+          b.sourceFile = entry.path;
+          b.rawSource = entry.raw;
+          b.stemHint = entry.stem;
+          touchedAny = true;
+        }
+      }
+      if (!touchedAny && expectedAtkId !== undefined && attackBuckets.has(expectedAtkId)) {
+        const b = attackBuckets.get(expectedAtkId)!;
+        b.sourceFile = entry.path;
+        b.rawSource = entry.raw;
+        b.stemHint = entry.stem;
+        touchedAny = true;
+      }
+
+      if (touchedAny || entry.program.errors.length === 0) {
+        attackFilesParsed++;
+      }
+    }
+
+    // 9. Build MoveData objects from attackBuckets
+    const moves: MoveData[] = [];
 
   for (const bucket of attackBuckets.values()) {
     const moveWarnings: string[] = [];
@@ -1169,225 +1194,419 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       sourceFile: bucket.sourceFile,
       warnings: moveWarnings,
     });
-  }
+    }
 
-  // 10. Append standard movement animations
-  const animSpeedVars: Record<string, number | null> = {
-    idle: numOrNull(vm, 'idle_anim_speed'),
-    walk: numOrNull(vm, 'walk_anim_speed'),
-    dash: numOrNull(vm, 'dash_anim_speed'),
-    pratfall: numOrNull(vm, 'pratfall_anim_speed'),
-    crouch: numOrNull(vm, 'crouch_anim_speed'),
+    return {
+      vm,
+      smallSprites,
+      drawScale,
+      stats,
+      offsets,
+      defaultHurtboxSprite,
+      defaultBuiltinHurtbox,
+      crouchHurtboxSprite,
+      crouchBuiltinHurtbox,
+      attackMoves: moves,
+      attackFilesParsed,
+    };
   };
 
-  for (const mSp of MOVEMENT_SPRITES) {
-    const sp = sprites[mSp.key];
-    if (!sp) continue;
-    const hasExplicitOff = Boolean(offsets[sp.key]);
-    const spOff = offsets[sp.key] ?? [sp.frameW / 2, sp.frameH * 0.75];
-    const spd = animSpeedVars[mSp.key];
-    const framesPerSpriteFrame = spd && spd > 0 ? Math.max(1, Math.round(1 / spd)) : 5;
-    const totalF = sp.frames * framesPerSpriteFrame;
+  // Run Pass 0 (default form)
+  const basePass = executePass(undefined);
+  const colorData = parseColorsAndShader(colorsText, initShaderText, basePass.vm.instanceVars);
 
-    const movHurtSpr =
-      mSp.key === 'crouch'
-        ? (crouchHurtboxSprite ?? (crouchBuiltinHurtbox ? null : defaultHurtboxSprite))
-        : defaultHurtboxSprite;
-    const movBuiltinHurt =
-      mSp.key === 'crouch'
-        ? (crouchHurtboxSprite ? null : (crouchBuiltinHurtbox ?? defaultBuiltinHurtbox))
-        : (defaultHurtboxSprite ? null : defaultBuiltinHurtbox);
+  // Detect generic character-wide multi-form / Stand / mode conditional branches
+  const formTriggers = detectFormTriggers(parsedAttacks, basePass.vm);
 
-    moves.push({
-      id: `move_${mSp.key}`,
-      nameKey: mSp.key,
-      displayName: mSp.labelEn,
-      customName: null,
-      category: 'movement',
-      kind: 'movement',
-      atkConst: mSp.key.toUpperCase(),
-      atkId: null,
-      agCategory: 0,
-      totalFrames: totalF,
-      totalFramesWhiff: totalF,
-      branchWindowCount: 0,
-      totalFramesWithBranch: totalF,
-      totalFramesWhiffWithBranch: totalF,
-      startup: null,
-      activeSpans: [],
-      activeFrameCount: 0,
-      recovery: null,
-      recoveryWhiff: null,
-      landingLag: null,
-      landingLagWhiff: null,
-      chargeWindow: null,
-      chargeMaxLength: null,
-      offLedge: false,
-      hasDynamicLogic: false,
-      dynamicSnippets: [],
-      rawSource: '',
-      maxXReach: null,
-      minXReach: null,
-      maxUpReach: null,
-      maxDamage: 0,
-      hasProjectile: false,
-      sprite: sp,
-      spriteOffset: spOff,
-      spriteOffsetIsFallback: !hasExplicitOff,
-      airSprite: null,
-      airSpriteOffset: null,
-      hurtboxSprite: movHurtSpr,
-      hurtboxOffset: movHurtSpr
-        ? (offsets[movHurtSpr.key] ?? [movHurtSpr.frameW / 2, movHurtSpr.frameH])
-        : null,
-      hurtboxIsFallback: Boolean(movHurtSpr || movBuiltinHurt),
-      builtinHurtbox: movBuiltinHurt,
-      windows: [
-        {
-          index: 1,
-          startFrame: 0,
-          endFrame: totalF - 1,
-          length: totalF,
-          whiffStartFrame: 0,
-          whiffEndFrame: totalF - 1,
-          whiffLength: totalF,
-          animFrames: sp.frames,
-          animStart: 0,
-          hspeed: 0,
-          vspeed: 0,
-          hspeedType: 0,
-          vspeedType: 0,
-          hasWhifflag: false,
-          whifflagValue: 0,
-          windowType: 0,
-          invincibility: 0,
-          cancelType: 0,
-          cancelFrame: 0,
-          hasSfx: false,
-          sfxFrame: 0,
-          gotoWindow: null,
-          hasCustomFriction: false,
-          customAirFriction: null,
-          customGroundFriction: null,
-          customGravity: null,
-        },
-      ],
-      hitboxes: [],
-      sourceFile: sp.relPath,
-      warnings: [],
+  const attackSig = (m: MoveData) =>
+    `${m.atkConst}|${m.sprite?.key ?? ''}|${m.totalFrames}|${m.hitboxes.length}|${m.maxDamage}|${m.hurtboxSprite?.key ?? ''}`;
+  const movesetFingerprint = (atks: MoveData[]) =>
+    atks
+      .map(attackSig)
+      .sort()
+      .join('\n');
+
+  const baseSigByConst = new Map(basePass.attackMoves.map((m) => [m.atkConst, attackSig(m)]));
+  const seenFingerprints = new Set<string>([movesetFingerprint(basePass.attackMoves)]);
+
+  const rawForms: Array<{
+    id: string;
+    label: string;
+    isDefault: boolean;
+    triggerDesc: string;
+    affectedAttacks: number;
+    pass: typeof basePass;
+  }> = [
+    {
+      id: 'default',
+      label: 'Default',
+      isDefault: true,
+      triggerDesc: '',
+      affectedAttacks: basePass.attackMoves.length,
+      pass: basePass,
+    },
+  ];
+
+  for (const trig of formTriggers) {
+    const candPass = executePass(trig);
+    let diffCount = 0;
+    for (const m of candPass.attackMoves) {
+      if (baseSigByConst.get(m.atkConst) !== attackSig(m)) diffCount++;
+    }
+    if (diffCount < 2) continue;
+    const fp = movesetFingerprint(candPass.attackMoves);
+    if (seenFingerprints.has(fp)) continue;
+    seenFingerprints.add(fp);
+    rawForms.push({
+      id: trig.key,
+      label: trig.label,
+      isDefault: false,
+      triggerDesc: trig.triggerDesc,
+      affectedAttacks: diffCount,
+      pass: candPass,
     });
   }
 
-  // 11. Append unbound sprites (helpful for WIP mods with drawn sprites not yet wired to .gml scripts)
-  const usedSpriteKeys = new Set<string>();
-  if (defaultHurtboxSprite) usedSpriteKeys.add(defaultHurtboxSprite.key);
-  for (const mv of moves) {
-    if (mv.sprite) usedSpriteKeys.add(mv.sprite.key);
-    if (mv.airSprite) usedSpriteKeys.add(mv.airSprite.key);
-    if (mv.hurtboxSprite) usedSpriteKeys.add(mv.hurtboxSprite.key);
-    if (mv.airHurtboxSprite) usedSpriteKeys.add(mv.airHurtboxSprite.key);
-    for (const hb of mv.hitboxes) {
-      if (hb.projectile?.sprite) usedSpriteKeys.add(hb.projectile.sprite.key);
-      if (hb.projectile?.maskName) usedSpriteKeys.add(hb.projectile.maskName.toLowerCase());
+  // Extract alternate sprites from dynamic scripts (set_attack / attack_update / animation) + unreached attack branches
+  const attackSourcesByConst = new Map<string, { sourceFile: string; rawSource: string }>();
+  const formPrimarySpritesByConst = new Map<string, Set<string>>();
+  for (const rf of rawForms) {
+    for (const mv of rf.pass.attackMoves) {
+      if (!attackSourcesByConst.has(mv.atkConst) && mv.rawSource) {
+        attackSourcesByConst.set(mv.atkConst, { sourceFile: mv.sourceFile, rawSource: mv.rawSource });
+      }
+      if (mv.sprite) {
+        let s = formPrimarySpritesByConst.get(mv.atkConst);
+        if (!s) {
+          s = new Set();
+          formPrimarySpritesByConst.set(mv.atkConst, s);
+        }
+        s.add(mv.sprite.key);
+      }
+    }
+  }
+  const scriptAltSprites = extractScriptAltSprites(dynamicScriptsMap, attackSourcesByConst);
+
+  // Attach altSprites (air sprite + script alt sprites) to every attack move across all forms
+  for (const rf of rawForms) {
+    const passOffsets = rf.pass.offsets;
+    for (const mv of rf.pass.attackMoves) {
+      const variants: MoveSpriteVariant[] = [];
+      const seenKeys = new Set<string>();
+      if (mv.sprite) seenKeys.add(mv.sprite.key);
+
+      if (
+        mv.airSprite &&
+        (!seenKeys.has(mv.airSprite.key) ||
+          (mv.airHurtboxSprite && mv.airHurtboxSprite.key !== mv.hurtboxSprite?.key))
+      ) {
+        seenKeys.add(mv.airSprite.key);
+        variants.push({
+          id: 'air',
+          label: 'air',
+          kind: 'air',
+          sprite: mv.airSprite,
+          spriteOffset: mv.airSpriteOffset,
+          hurtboxSprite: mv.airHurtboxSprite ?? null,
+          hurtboxOffset: mv.airHurtboxOffset ?? null,
+        });
+      }
+
+      const discovered = scriptAltSprites.get(mv.atkConst) ?? [];
+      for (const cand of discovered) {
+        const sp = sprites[cand.spriteKey];
+        if (!sp || seenKeys.has(sp.key)) continue;
+        // Skip sprites that belong to another full CharacterForm when discovered from the same attack file
+        if (
+          rawForms.length > 1 &&
+          cand.sourceFile === mv.sourceFile &&
+          formPrimarySpritesByConst.get(mv.atkConst)?.has(sp.key)
+        ) {
+          continue;
+        }
+        seenKeys.add(sp.key);
+        const spOff: [number, number] = passOffsets[sp.key] ?? [sp.frameW / 2, sp.frameH * 0.75];
+        const pairedHurt = sprites[`${sp.key}_hurt`] ?? null;
+        let pairedHurtOff: [number, number] | null = null;
+        if (pairedHurt) {
+          if (passOffsets[pairedHurt.key]) {
+            pairedHurtOff = passOffsets[pairedHurt.key];
+          } else {
+            const ratio = pairedHurt.frameH / Math.max(1, sp.frameH);
+            pairedHurtOff = [spOff[0] * ratio, spOff[1] * ratio];
+          }
+        }
+        variants.push({
+          id: `script_${sp.key}`,
+          label: sp.name,
+          kind: 'script',
+          sprite: sp,
+          spriteOffset: spOff,
+          hurtboxSprite: pairedHurt,
+          hurtboxOffset: pairedHurtOff,
+          sourceFile: cand.sourceFile,
+        });
+      }
+
+      if (variants.length > 0) {
+        mv.altSprites = variants;
+      }
     }
   }
 
-  for (const sp of Object.values(sprites)) {
-    if (usedSpriteKeys.has(sp.key)) continue;
-    if (/(?:_hurt|_hurtbox|_mask)$|^hurtbox/i.test(sp.key)) continue;
-
-    const hasExplicitOff = Boolean(offsets[sp.key]);
-    const spOff = offsets[sp.key] ?? [sp.frameW / 2, sp.frameH * 0.75];
-    const totalF = sp.frames * 5;
-    const stdMeta = STANDARD_MOVES[sp.key];
-
-    moves.push({
-      id: `spr_${sp.key}`,
-      nameKey: sp.key,
-      displayName: stdMeta ? stdMeta.labelEn : sp.name,
-      customName: null,
-      category: 'sprites',
-      kind: 'movement',
-      atkConst: sp.name,
-      atkId: null,
-      agCategory: 0,
-      totalFrames: totalF,
-      totalFramesWhiff: totalF,
-      branchWindowCount: 0,
-      totalFramesWithBranch: totalF,
-      totalFramesWhiffWithBranch: totalF,
-      startup: null,
-      activeSpans: [],
-      activeFrameCount: 0,
-      recovery: null,
-      recoveryWhiff: null,
-      landingLag: null,
-      landingLagWhiff: null,
-      chargeWindow: null,
-      chargeMaxLength: null,
-      offLedge: false,
-      hasDynamicLogic: false,
-      dynamicSnippets: [],
-      rawSource: '',
-      maxXReach: null,
-      minXReach: null,
-      maxUpReach: null,
-      maxDamage: 0,
-      hasProjectile: false,
-      sprite: sp,
-      spriteOffset: spOff,
-      spriteOffsetIsFallback: !hasExplicitOff,
-      airSprite: null,
-      airSpriteOffset: null,
-      hurtboxSprite: null,
-      hurtboxOffset: null,
-      hurtboxIsFallback: false,
-      windows: [
-        {
-          index: 1,
-          startFrame: 0,
-          endFrame: totalF - 1,
-          length: totalF,
-          whiffStartFrame: 0,
-          whiffEndFrame: totalF - 1,
-          whiffLength: totalF,
-          animFrames: sp.frames,
-          animStart: 0,
-          hspeed: 0,
-          vspeed: 0,
-          hspeedType: 0,
-          vspeedType: 0,
-          hasWhifflag: false,
-          whifflagValue: 0,
-          windowType: 0,
-          invincibility: 0,
-          cancelType: 0,
-          cancelFrame: 0,
-          hasSfx: false,
-          sfxFrame: 0,
-          gotoWindow: null,
-          hasCustomFriction: false,
-          customAirFriction: null,
-          customGroundFriction: null,
-          customGravity: null,
-        },
-      ],
-      hitboxes: [],
-      sourceFile: sp.relPath,
-      warnings: [],
-    });
+  // Collect ALL sprites used across ALL forms, altSprites, and standard movement animations
+  const usedSpriteKeys = new Set<string>();
+  for (const rf of rawForms) {
+    if (rf.pass.defaultHurtboxSprite) usedSpriteKeys.add(rf.pass.defaultHurtboxSprite.key);
+    if (rf.pass.crouchHurtboxSprite) usedSpriteKeys.add(rf.pass.crouchHurtboxSprite.key);
+    for (const mv of rf.pass.attackMoves) {
+      if (mv.sprite) usedSpriteKeys.add(mv.sprite.key);
+      if (mv.airSprite) usedSpriteKeys.add(mv.airSprite.key);
+      if (mv.hurtboxSprite) usedSpriteKeys.add(mv.hurtboxSprite.key);
+      if (mv.airHurtboxSprite) usedSpriteKeys.add(mv.airHurtboxSprite.key);
+      for (const alt of mv.altSprites ?? []) {
+        usedSpriteKeys.add(alt.sprite.key);
+        if (alt.hurtboxSprite) usedSpriteKeys.add(alt.hurtboxSprite.key);
+      }
+      for (const hb of mv.hitboxes) {
+        if (hb.projectile?.sprite) usedSpriteKeys.add(hb.projectile.sprite.key);
+        if (hb.projectile?.maskName) usedSpriteKeys.add(hb.projectile.maskName.toLowerCase());
+      }
+    }
+  }
+  for (const mSp of MOVEMENT_SPRITES) {
+    if (sprites[mSp.key]) usedSpriteKeys.add(mSp.key);
   }
 
-  // Sort moves cleanly by category then standard order / name
-  moves.sort((a, b) => {
-    const catDiff = CATEGORY_ORDER[a.category] - CATEGORY_ORDER[b.category];
-    if (catDiff !== 0) return catDiff;
-    const ordA = STANDARD_MOVES[a.nameKey]?.order ?? 99;
-    const ordB = STANDARD_MOVES[b.nameKey]?.order ?? 99;
-    if (ordA !== ordB) return ordA - ordB;
-    return a.id.localeCompare(b.id);
+  const buildUnboundSpriteMoves = (passOffsets: Record<string, [number, number]>): MoveData[] => {
+    const out: MoveData[] = [];
+    for (const sp of Object.values(sprites)) {
+      if (usedSpriteKeys.has(sp.key)) continue;
+      if (/(?:_hurt|_hurtbox|_mask)$|^hurtbox/i.test(sp.key)) continue;
+
+      const hasExplicitOff = Boolean(passOffsets[sp.key]);
+      const spOff: [number, number] = passOffsets[sp.key] ?? [sp.frameW / 2, sp.frameH * 0.75];
+      const totalF = sp.frames * 5;
+      const stdMeta = STANDARD_MOVES[sp.key];
+
+      out.push({
+        id: `spr_${sp.key}`,
+        nameKey: sp.key,
+        displayName: stdMeta ? stdMeta.labelEn : sp.name,
+        customName: null,
+        category: 'sprites',
+        kind: 'movement',
+        atkConst: sp.name,
+        atkId: null,
+        agCategory: 0,
+        totalFrames: totalF,
+        totalFramesWhiff: totalF,
+        branchWindowCount: 0,
+        totalFramesWithBranch: totalF,
+        totalFramesWhiffWithBranch: totalF,
+        startup: null,
+        activeSpans: [],
+        activeFrameCount: 0,
+        recovery: null,
+        recoveryWhiff: null,
+        landingLag: null,
+        landingLagWhiff: null,
+        chargeWindow: null,
+        chargeMaxLength: null,
+        offLedge: false,
+        hasDynamicLogic: false,
+        dynamicSnippets: [],
+        rawSource: '',
+        maxXReach: null,
+        minXReach: null,
+        maxUpReach: null,
+        maxDamage: 0,
+        hasProjectile: false,
+        sprite: sp,
+        spriteOffset: spOff,
+        spriteOffsetIsFallback: !hasExplicitOff,
+        airSprite: null,
+        airSpriteOffset: null,
+        hurtboxSprite: null,
+        hurtboxOffset: null,
+        hurtboxIsFallback: false,
+        windows: [
+          {
+            index: 1,
+            startFrame: 0,
+            endFrame: totalF - 1,
+            length: totalF,
+            whiffStartFrame: 0,
+            whiffEndFrame: totalF - 1,
+            whiffLength: totalF,
+            animFrames: sp.frames,
+            animStart: 0,
+            hspeed: 0,
+            vspeed: 0,
+            hspeedType: 0,
+            vspeedType: 0,
+            hasWhifflag: false,
+            whifflagValue: 0,
+            windowType: 0,
+            invincibility: 0,
+            cancelType: 0,
+            cancelFrame: 0,
+            hasSfx: false,
+            sfxFrame: 0,
+            gotoWindow: null,
+            hasCustomFriction: false,
+            customAirFriction: null,
+            customGroundFriction: null,
+            customGravity: null,
+          },
+        ],
+        hitboxes: [],
+        sourceFile: sp.relPath,
+        warnings: [],
+      });
+    }
+    return out;
+  };
+
+  const buildMovementMoves = (pass: typeof basePass): MoveData[] => {
+    const out: MoveData[] = [];
+    const animSpeedVars: Record<string, number | null> = {
+      idle: numOrNull(pass.vm, 'idle_anim_speed'),
+      walk: numOrNull(pass.vm, 'walk_anim_speed'),
+      dash: numOrNull(pass.vm, 'dash_anim_speed'),
+      pratfall: numOrNull(pass.vm, 'pratfall_anim_speed'),
+      crouch: numOrNull(pass.vm, 'crouch_anim_speed'),
+    };
+    for (const mSp of MOVEMENT_SPRITES) {
+      const sp = sprites[mSp.key];
+      if (!sp) continue;
+      const hasExplicitOff = Boolean(pass.offsets[sp.key]);
+      const spOff: [number, number] = pass.offsets[sp.key] ?? [sp.frameW / 2, sp.frameH * 0.75];
+      const spd = animSpeedVars[mSp.key];
+      const framesPerSpriteFrame = spd && spd > 0 ? Math.max(1, Math.round(1 / spd)) : 5;
+      const totalF = sp.frames * framesPerSpriteFrame;
+
+      const movHurtSpr =
+        mSp.key === 'crouch'
+          ? (pass.crouchHurtboxSprite ?? (pass.crouchBuiltinHurtbox ? null : pass.defaultHurtboxSprite))
+          : pass.defaultHurtboxSprite;
+      const movBuiltinHurt =
+        mSp.key === 'crouch'
+          ? (pass.crouchHurtboxSprite ? null : (pass.crouchBuiltinHurtbox ?? pass.defaultBuiltinHurtbox))
+          : (pass.defaultHurtboxSprite ? null : pass.defaultBuiltinHurtbox);
+
+      out.push({
+        id: `move_${mSp.key}`,
+        nameKey: mSp.key,
+        displayName: mSp.labelEn,
+        customName: null,
+        category: 'movement',
+        kind: 'movement',
+        atkConst: mSp.key.toUpperCase(),
+        atkId: null,
+        agCategory: 0,
+        totalFrames: totalF,
+        totalFramesWhiff: totalF,
+        branchWindowCount: 0,
+        totalFramesWithBranch: totalF,
+        totalFramesWhiffWithBranch: totalF,
+        startup: null,
+        activeSpans: [],
+        activeFrameCount: 0,
+        recovery: null,
+        recoveryWhiff: null,
+        landingLag: null,
+        landingLagWhiff: null,
+        chargeWindow: null,
+        chargeMaxLength: null,
+        offLedge: false,
+        hasDynamicLogic: false,
+        dynamicSnippets: [],
+        rawSource: '',
+        maxXReach: null,
+        minXReach: null,
+        maxUpReach: null,
+        maxDamage: 0,
+        hasProjectile: false,
+        sprite: sp,
+        spriteOffset: spOff,
+        spriteOffsetIsFallback: !hasExplicitOff,
+        airSprite: null,
+        airSpriteOffset: null,
+        hurtboxSprite: movHurtSpr,
+        hurtboxOffset: movHurtSpr
+          ? (pass.offsets[movHurtSpr.key] ?? [movHurtSpr.frameW / 2, movHurtSpr.frameH])
+          : null,
+        hurtboxIsFallback: Boolean(movHurtSpr || movBuiltinHurt),
+        builtinHurtbox: movBuiltinHurt,
+        windows: [
+          {
+            index: 1,
+            startFrame: 0,
+            endFrame: totalF - 1,
+            length: totalF,
+            whiffStartFrame: 0,
+            whiffEndFrame: totalF - 1,
+            whiffLength: totalF,
+            animFrames: sp.frames,
+            animStart: 0,
+            hspeed: 0,
+            vspeed: 0,
+            hspeedType: 0,
+            vspeedType: 0,
+            hasWhifflag: false,
+            whifflagValue: 0,
+            windowType: 0,
+            invincibility: 0,
+            cancelType: 0,
+            cancelFrame: 0,
+            hasSfx: false,
+            sfxFrame: 0,
+            gotoWindow: null,
+            hasCustomFriction: false,
+            customAirFriction: null,
+            customGroundFriction: null,
+            customGravity: null,
+          },
+        ],
+        hitboxes: [],
+        sourceFile: sp.relPath,
+        warnings: [],
+      });
+    }
+    return out;
+  };
+
+  const sortMoves = (list: MoveData[]) => {
+    list.sort((a, b) => {
+      const catDiff = CATEGORY_ORDER[a.category] - CATEGORY_ORDER[b.category];
+      if (catDiff !== 0) return catDiff;
+      const ordA = STANDARD_MOVES[a.nameKey]?.order ?? 99;
+      const ordB = STANDARD_MOVES[b.nameKey]?.order ?? 99;
+      if (ordA !== ordB) return ordA - ordB;
+      return a.id.localeCompare(b.id);
+    });
+    return list;
+  };
+
+  const forms: CharacterForm[] = rawForms.map((rf) => {
+    const combined = sortMoves([
+      ...rf.pass.attackMoves,
+      ...buildMovementMoves(rf.pass),
+      ...buildUnboundSpriteMoves(rf.pass.offsets),
+    ]);
+    return {
+      id: rf.id,
+      label: rf.label,
+      isDefault: rf.isDefault,
+      triggerDesc: rf.triggerDesc,
+      affectedAttacks: rf.affectedAttacks,
+      stats: rf.pass.stats,
+      moves: combined,
+    };
   });
 
+  const moves = forms[0].moves;
   const elapsedMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0);
 
   return {
@@ -1400,22 +1619,23 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     infoLines,
     workshopUrl,
     modType,
-    smallSprites,
-    drawScale,
-    stats,
+    smallSprites: basePass.smallSprites,
+    drawScale: basePass.drawScale,
+    stats: basePass.stats,
     colorData,
     portraitUrl,
     iconUrl,
     previewUrl,
     sprites,
-    offsets,
+    offsets: basePass.offsets,
     moves,
+    forms: forms.length > 1 ? forms : undefined,
     sourceKind: source.sourceKind,
     canReload: source.canReload,
     diagnostics,
     parseStats: {
       attackFilesTotal: attackFiles.length,
-      attackFilesParsed,
+      attackFilesParsed: basePass.attackFilesParsed,
       attacksExtracted: moves.filter((m) => m.kind === 'attack').length,
       spritesIndexed: Object.keys(sprites).length,
       oversizedSprites,

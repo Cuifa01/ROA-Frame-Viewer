@@ -138,6 +138,27 @@ export interface BuiltinHurtboxSpec {
   assetName: string;
 }
 
+export interface MoveSpriteVariant {
+  id: string;
+  label: string;
+  kind: 'air' | 'script';
+  sprite: SpriteAsset;
+  spriteOffset: [number, number] | null;
+  hurtboxSprite?: SpriteAsset | null;
+  hurtboxOffset?: [number, number] | null;
+  sourceFile?: string;
+}
+
+export interface CharacterForm {
+  id: string;
+  label: string;
+  isDefault: boolean;
+  triggerDesc: string;
+  affectedAttacks: number;
+  stats: CharacterStats;
+  moves: MoveData[];
+}
+
 export interface MoveData {
   id: string;
   nameKey: string; // canonical key e.g. 'ftilt' or raw stem
@@ -178,6 +199,7 @@ export interface MoveData {
   airSpriteOffset: [number, number] | null;
   airHurtboxSprite?: SpriteAsset | null;
   airHurtboxOffset?: [number, number] | null;
+  altSprites?: MoveSpriteVariant[];
   hurtboxSprite: SpriteAsset | null;
   hurtboxOffset: [number, number] | null;
   hurtboxIsFallback: boolean;
@@ -275,6 +297,8 @@ export interface RoAMod {
   sprites: Record<string, SpriteAsset>;
   offsets: Record<string, [number, number]>;
   moves: MoveData[];
+  /** Alternate character forms/variants detected from conditional attack scripts (e.g., Stand/clone/mode). */
+  forms?: CharacterForm[];
   sourceKind: 'demo' | 'folder' | 'zip';
   canReload: boolean;
   diagnostics: ParseDiagnostic[];

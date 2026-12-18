@@ -2418,3 +2418,123 @@ tr.hl-win {
   border: 1px solid #f43f5e;
   color: #fef2f2;
 }
+
+/* v1.3.0 Multi-Form / Stand Switcher & Script Alt-Sprite Selector */
+.form-switcher {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(168, 85, 247, 0.08), rgba(168, 85, 247, 0.02));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-switcher-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #c4b5fd;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.form-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.form-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-hi);
+  background: var(--bg-2);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+  max-width: 100%;
+}
+
+.form-pill:hover {
+  background: var(--bg-3);
+  color: var(--text);
+}
+
+.form-pill.active {
+  background: rgba(168, 85, 247, 0.22);
+  border-color: rgba(192, 132, 252, 0.72);
+  color: #f5f3ff;
+  box-shadow: 0 0 0 1px rgba(192, 132, 252, 0.25);
+}
+
+.form-pill-name {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.form-pill-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.32);
+  color: #d8b4fe;
+}
+
+.hud-form-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(168, 85, 247, 0.24);
+  border: 1px solid rgba(192, 132, 252, 0.6);
+  color: #e9d5ff;
+}
+
+.alt-sprite-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.alt-sprite-chip.on {
+  background: rgba(6, 182, 212, 0.16);
+  border-color: rgba(34, 211, 238, 0.6);
+  color: #cffafe;
+}
+
+.alt-sprite-select {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  outline: none;
+  cursor: pointer;
+  max-width: 130px;
+}
+
+.alt-sprite-select option {
+  background: #131722;
+  color: #e2e8f0;
+}

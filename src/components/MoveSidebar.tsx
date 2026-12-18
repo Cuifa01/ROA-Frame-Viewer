@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Code2, Crosshair, Search, Sparkles, Star } from 'lucide-react';
+import { Code2, Crosshair, GitBranch, Search, Sparkles, Star } from 'lucide-react';
 import { MOVEMENT_SPRITES, STANDARD_MOVES } from '../engine/roaConstants';
 import type { MoveCategoryKey, MoveData, RoAMod } from '../engine/types';
 import { useI18n } from '../i18n';
 
 interface MoveSidebarProps {
   mod: RoAMod | null;
+  activeFormId: string;
+  onSelectForm: (formId: string) => void;
   selectedMoveId: string | null;
   isFavorite: boolean;
   onToggleFavorite: () => void;
@@ -26,6 +28,8 @@ const MOVEMENT_META_BY_KEY = new Map(MOVEMENT_SPRITES.map((m) => [m.key, m]));
 
 export const MoveSidebar: React.FC<MoveSidebarProps> = ({
   mod,
+  activeFormId,
+  onSelectForm,
   selectedMoveId,
   isFavorite,
   onToggleFavorite,
@@ -132,7 +136,7 @@ export const MoveSidebar: React.FC<MoveSidebarProps> = ({
               {mod.author && <span className="char-banner-author">· {mod.author}</span>}
             </div>
             <div className="char-banner-pills">
-              <span className="micro-pill">{mod.parseStats.attacksExtracted} atk</span>
+              <span className="micro-pill">{mod.moves.filter((m) => m.kind === 'attack').length} atk</span>
               <span className="micro-pill">{mod.smallSprites ? '1x→2x' : '1x'}</span>
               <span className="micro-pill">v{mod.version}</span>
               {mod.parseStats.oversizedSprites > 0 && (
@@ -141,6 +145,34 @@ export const MoveSidebar: React.FC<MoveSidebarProps> = ({
                 </span>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {mod?.forms && mod.forms.length > 1 && (
+        <div className="form-switcher" title={t.forms.tip}>
+          <div className="form-switcher-head">
+            <GitBranch size={12} />
+            <span>{t.forms.label}</span>
+          </div>
+          <div className="form-pills">
+            {mod.forms.map((f) => {
+              const isActive = f.id === activeFormId;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={`form-pill ${isActive ? 'active' : ''}`}
+                  onClick={() => onSelectForm(f.id)}
+                  title={f.triggerDesc || t.forms.tip}
+                >
+                  <span className="form-pill-name">
+                    {f.isDefault ? t.forms.defaultName : f.label}
+                  </span>
+                  <span className="form-pill-count">{f.affectedAttacks}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
