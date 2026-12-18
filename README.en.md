@@ -20,7 +20,7 @@ An open-source, 100% client-side **Rivals of Aether (ROA) Workshop** character f
 - Your local mods are still parsed **100% locally in your browser** — nothing is ever uploaded.
 
 ### Option 2: Offline Single-File HTML (No Internet, No Node.js, No Server)
-1. Go to the [**Releases**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases) page and download **[`ROA-Frame-Viewer-v1.1.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.1.0.zip)** (~286 KB, containing `ROA-Frame-Viewer.html` and a quick-start `使用说明.txt`).
+1. Go to the [**Releases**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases) page and download **[`ROA-Frame-Viewer-v1.2.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.2.0.zip)** (~290 KB, containing `ROA-Frame-Viewer.html` and a quick-start `使用说明.txt`).
 2. Unzip and **double-click `ROA-Frame-Viewer.html`** to open it directly in Edge, Chrome, or Firefox.
 3. Click **Open Folder** or drag & drop your local ROA character folder / `.zip` onto the window.
 
@@ -122,6 +122,7 @@ npm run build:offline  # Build standalone double-click dist-offline/ROA-Frame-Vi
 | **Sim Motion** | Simulate window horizontal/vertical velocity displacement (`AG_WINDOW_HSPEED` / `VSPEED`). |
 | **Flip** | Horizontally mirror the character & hitboxes to face left. |
 | **Whiff (1.5×)** | Switch timeline & duration preview between **Hit** and **Whiff** (multiplies windows with `AG_WINDOW_HAS_WHIFFLAG` by `ceil(length × 1.5)`). |
+| **Air Sprite** | Automatically appears when a move defines `AG_AIR_SPRITE` (and optional `AG_HURTBOX_AIR_SPRITE`), switching between Ground and Air sprite + hurtbox layers. |
 | **Dummy** | Toggle a vector scale-reference dummy (official RoA hurtbox sizes: Zetterburn `42×59`, Ori, Orcane, Kragg, Etalus) with Idle/Crouch pose, overlap `(0,0)` size comparison, direct canvas dragging, and live `HIT!` collision detection. |
 
 ### Timeline Phase Colors
@@ -132,6 +133,7 @@ npm run build:offline  # Build standalone double-click dist-offline/ROA-Frame-Vi
 | **Crimson** | `Active` | Frames with at least one active hitbox. |
 | **Dark Slate** | `Recovery` | Endlag / recovery frames after hitboxes end (on hit). |
 | **Violet Hatched** | `Whiff Lag` | Extra recovery frames added when a move whiffs (`AG_WINDOW_HAS_WHIFFLAG` 1.5× extension). |
+| **Cyan** | `Branch` | Conditional follow-up windows defined past `AG_NUM_WINDOWS` (e.g., grapple/grab/counter follow-ups). Toggle **`+ Branch Win`** on the timeline to inspect them without altering base frame-table totals. |
 | **`W1`, `W2`, ...** | Window markers | Exact start frame of each attack window (`AG_WINDOW_*`). |
 
 ### Right Inspector — Overview, Hitbox Cards & Windows Flags
@@ -152,12 +154,12 @@ npm run build:offline  # Build standalone double-click dist-offline/ROA-Frame-Vi
 | **`Angle`** | Launch angle in degrees (`HG_ANGLE`) + flipper behavior (`HG_ANGLE_FLIPPER`, e.g. away from hitbox center). |
 | **`Prio / Group / Shape`** | `P#` = Priority (`HG_PRIORITY`), `G#` = Hitbox Group (`HG_HITBOX_GROUP`), Shape = `Ellipse` (`0`), `Rect` (`1`), or `Rounded` (`2`). |
 | **`#N` branch badge** | Indicates properties inherited via **`HG_PARENT_HITBOX`** from Hitbox `#N`. |
-| **`Dynamic` badge** | Hitbox is not bound to a static window (spawned conditionally via `create_hitbox()` in scripts). |
+| **`Dynamic` badge** | Hitbox is not bound to a static window (spawned conditionally via `create_hitbox()` in scripts); **click or hover its card** to preview its dashed hitbox shape, knockback angle, and dummy hit check on the canvas. |
 | **`Projectile` badge** | Hitbox is a projectile (`HG_HITBOX_TYPE == 2`) with initial `(hspeed, vspeed)`, gravity, and projectile sprite. |
 | **`Fallback offset`** | Sprite has no `sprite_change_offset` in `load.gml` yet; using centered approximation (WIP-friendly). |
 | **`Default hurtbox fallback`** | Move has no custom `*_hurt` sprite; falling back to `hurtbox_spr`. |
 | **`Off-ledge`** | `AG_OFF_LEDGE = 1` — move can carry the character off a ledge without stopping. |
-| **Windows flags** | `Charge` (charge window), `Whiff 1.5×` (whifflag enabled), `Cancel @f#` (`AG_WINDOW_CANCEL_TYPE` / `CANCEL_FRAME`), `Invuln / Super Armor` (`AG_WINDOW_INVINCIBILITY`), `Goto W#` (`AG_WINDOW_GOTO`). |
+| **Windows flags** | `Branch` (conditional follow-up window; click to auto-expand & jump), `Charge` (charge window), `Whiff 1.5×` (whifflag enabled), `Cancel @f#` (`AG_WINDOW_CANCEL_TYPE` / `CANCEL_FRAME`), `Invuln / Super Armor` (`AG_WINDOW_INVINCIBILITY`), `Goto W#` (`AG_WINDOW_GOTO`). |
 
 ---
 

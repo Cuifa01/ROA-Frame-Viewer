@@ -9,7 +9,11 @@ import {
   compilePaletteSwaps,
   parseColorsAndShader,
 } from '../colorsParser';
-import { computeActiveSpans, getActiveProjectiles } from '../frameMath';
+import {
+  computeActiveSpans,
+  getActiveProjectiles,
+  getEffectiveTotalFrames,
+} from '../frameMath';
 import { parseRoAMod, type ModFileSource } from '../modParser';
 import { computeAtlasGrid } from '../pngSlicer';
 import { getDummyDimensions } from '../roaConstants';
@@ -317,6 +321,8 @@ describe('Scale reference dummy dimensions & hitbox intersection', () => {
       simMove: false,
       flip: false,
       whiffMode: false,
+      showBranchWindows: false,
+      useAirSprite: false,
       showDummy: true,
       dummyPreset: 'zetterburn',
       dummyPose: 'idle',
@@ -337,5 +343,132 @@ describe('Scale reference dummy dimensions & hitbox intersection', () => {
     // Drag hit-test hits inside Zetterburn box [19..61] x [-59..0]
     expect(hitTestReferenceDummy(baseOpts, 40, -30)).toBe(true);
     expect(hitTestReferenceDummy(baseOpts, 200, -30)).toBe(false);
+  });
+});
+
+describe('v1.2.0: Branch windows, Air sprite/hurtbox, and Dynamic hitbox preview', () => {
+  it('parses hidden branch windows past AG_NUM_WINDOWS, air sprite/hurtbox, and previews dynamic hitboxes', async () => {
+    const makePngHeader = (w: number, h: number) => {
+      const b = new Uint8Array(24);
+      b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+      const dv = new DataView(b.buffer);
+      dv.setUint32(16, w, false);
+      dv.setUint32(20, h, false);
+      return b;
+    };
+
+    const textFiles: Record<string, string> = {
+      'config.ini': `[general]\nname="BranchTester"\n`,
+      'scripts/attacks/uspecial.gml': `
+        set_attack_value(AT_USPECIAL, AG_SPRITE, sprite_get("uspecial_ground"));
+        set_attack_value(AT_USPECIAL, AG_AIR_SPRITE, sprite_get("uspecial"));
+        set_attack_value(AT_USPECIAL, AG_HURTBOX_SPRITE, sprite_get("uspecial_groundhurt"));
+        set_attack_value(AT_USPECIAL, AG_HURTBOX_AIR_SPRITE, sprite_get("uspecial_hurt"));
+        set_attack_value(AT_USPECIAL, AG_NUM_WINDOWS, 3);
+
+        set_window_value(AT_USPECIAL, 1, AG_WINDOW_LENGTH, 12);
+        set_window_value(AT_USPECIAL, 2, AG_WINDOW_LENGTH, 16);
+        set_window_value(AT_USPECIAL, 3, AG_WINDOW_LENGTH, 20);
+
+        // Hidden follow-up branch windows (jumped to from attack_update.gml on grapple hit)
+        set_window_value(AT_USPECIAL, 4, AG_WINDOW_LENGTH, 16);
+        set_window_value(AT_USPECIAL, 4, AG_WINDOW_ANIM_FRAMES, 4);
+        set_window_value(AT_USPECIAL, 4, AG_WINDOW_ANIM_FRAME_START, 15);
+        set_window_value(AT_USPECIAL, 5, AG_WINDOW_LENGTH, 16);
+        set_window_value(AT_USPECIAL, 5, AG_WINDOW_ANIM_FRAMES, 3);
+        set_window_value(AT_USPECIAL, 5, AG_WINDOW_ANIM_FRAME_START, 19);
+
+        set_num_hitboxes(AT_USPECIAL, 1);
+        set_hitbox_value(AT_USPECIAL, 1, HG_HITBOX_TYPE, 2);
+        set_hitbox_value(AT_USPECIAL, 1, HG_WINDOW, 0);
+        set_hitbox_value(AT_USPECIAL, 1, HG_WIDTH, 24);
+        set_hitbox_value(AT_USPECIAL, 1, HG_HEIGHT, 24);
+
+        // Dynamic follow-up hitbox spawned via create_hitbox(AT_USPECIAL, 2, ...)
+        set_hitbox_value(AT_USPECIAL, 2, HG_HITBOX_TYPE, 1);
+        set_hitbox_value(AT_USPECIAL, 2, HG_WINDOW, 0);
+        set_hitbox_value(AT_USPECIAL, 2, HG_LIFETIME, 3);
+        set_hitbox_value(AT_USPECIAL, 2, HG_HITBOX_X, 30);
+        set_hitbox_value(AT_USPECIAL, 2, HG_HITBOX_Y, -30);
+        set_hitbox_value(AT_USPECIAL, 2, HG_WIDTH, 60);
+        set_hitbox_value(AT_USPECIAL, 2, HG_HEIGHT, 60);
+        set_hitbox_value(AT_USPECIAL, 2, HG_DAMAGE, 6);
+        set_hitbox_value(AT_USPECIAL, 2, HG_ANGLE, 260);
+      `,
+    };
+    const binFiles: Record<string, Uint8Array> = {
+      'sprites/uspecial_ground_strip22.png': makePngHeader(22 * 64, 64),
+      'sprites/uspecial_strip22.png': makePngHeader(22 * 64, 64),
+      'sprites/uspecial_groundhurt_strip22.png': makePngHeader(22 * 64, 64),
+      'sprites/uspecial_hurt_strip22.png': makePngHeader(22 * 64, 64),
+    };
+    const src: ModFileSource = {
+      id: 'branch_test',
+      sourceKind: 'folder',
+      canReload: false,
+      listPaths: () => [...Object.keys(textFiles), ...Object.keys(binFiles)],
+      readText: async (p) => textFiles[p] ?? null,
+      readBytes: async (p) => binFiles[p] ?? null,
+      readHeaderBytes: async (p) => binFiles[p] ?? null,
+    };
+
+    const mod = await parseRoAMod(src);
+    const uspecial = mod.moves.find((m) => m.id === 'uspecial')!;
+    expect(uspecial).toBeDefined();
+
+    // Base stats stay strictly on main path (W1..W3 = 48f)
+    expect(uspecial.totalFrames).toBe(48);
+    expect(uspecial.branchWindowCount).toBe(2);
+    expect(uspecial.totalFramesWithBranch).toBe(80);
+    expect(getEffectiveTotalFrames(uspecial, false, false)).toBe(48);
+    expect(getEffectiveTotalFrames(uspecial, false, true)).toBe(80);
+
+    // Branch flags and startFrames
+    expect(uspecial.windows.length).toBe(5);
+    expect(uspecial.windows[2].isBranch).toBe(false);
+    expect(uspecial.windows[3].isBranch).toBe(true);
+    expect(uspecial.windows[3].startFrame).toBe(48);
+    expect(uspecial.windows[4].isBranch).toBe(true);
+    expect(uspecial.windows[4].startFrame).toBe(64);
+
+    // Ground & Air sprites and hurtboxes both resolved
+    expect(uspecial.sprite?.key).toBe('uspecial_ground');
+    expect(uspecial.airSprite?.key).toBe('uspecial');
+    expect(uspecial.hurtboxSprite?.key).toBe('uspecial_groundhurt');
+    expect(uspecial.airHurtboxSprite?.key).toBe('uspecial_hurt');
+
+    // Dynamic-only Hitbox #2 does NOT hit dummy until selected/hovered for preview
+    const dynHb = uspecial.hitboxes.find((h) => h.index === 2)!;
+    expect(dynHb.dynamicOnly).toBe(true);
+
+    const opts: StageRenderOptions = {
+      zoom: 2.5,
+      panX: 0,
+      panY: 56,
+      showSprite: true,
+      showHitbox: true,
+      showHurtbox: true,
+      showAngle: true,
+      showProjectile: true,
+      showGrid: true,
+      simMove: false,
+      flip: false,
+      whiffMode: false,
+      showBranchWindows: true,
+      useAirSprite: true,
+      showDummy: true,
+      dummyPreset: 'zetterburn',
+      dummyPose: 'idle',
+      dummyX: 40,
+      dummyY: 0,
+      paletteIndex: 0,
+      rawMask: false,
+      hoveredHitboxIndex: null,
+      selectedHitboxIndex: null,
+    };
+    expect(getHitboxesHittingDummy(uspecial, 65, opts)).toEqual([]);
+    expect(
+      getHitboxesHittingDummy(uspecial, 65, { ...opts, selectedHitboxIndex: 2 }),
+    ).toEqual([2]);
   });
 });

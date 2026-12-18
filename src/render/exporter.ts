@@ -1,5 +1,5 @@
 import { applyPalette, GIFEncoder, quantize } from 'gifenc';
-import { formatActiveSpans } from '../engine/frameMath';
+import { formatActiveSpans, getEffectiveTotalFrames } from '../engine/frameMath';
 import type { MoveData, RoAMod } from '../engine/types';
 import type { Locale } from '../i18n/locales';
 import type { SpriteSurfaceCache } from './paletteRenderer';
@@ -45,13 +45,19 @@ export async function exportMoveGif(
     rawMask: baseOpts.rawMask,
     applyPalette: true,
   };
-  await surfaceCache.getSurfaceAsync(move.sprite, palOpts);
-  await surfaceCache.getSurfaceAsync(move.hurtboxSprite, {
-    colorData: null,
-    paletteIndex: 0,
-    rawMask: true,
-    applyPalette: false,
-  });
+  await surfaceCache.getSurfaceAsync(
+    baseOpts.useAirSprite && move.airSprite ? move.airSprite : move.sprite,
+    palOpts,
+  );
+  await surfaceCache.getSurfaceAsync(
+    baseOpts.useAirSprite && move.airHurtboxSprite ? move.airHurtboxSprite : move.hurtboxSprite,
+    {
+      colorData: null,
+      paletteIndex: 0,
+      rawMask: true,
+      applyPalette: false,
+    },
+  );
   for (const hb of move.hitboxes) {
     if (hb.projectile?.sprite) {
       await surfaceCache.getSurfaceAsync(hb.projectile.sprite, palOpts);
@@ -60,7 +66,7 @@ export async function exportMoveGif(
 
   const totalFrames = Math.max(
     1,
-    Math.min(180, baseOpts.whiffMode ? move.totalFramesWhiff : move.totalFrames),
+    Math.min(180, getEffectiveTotalFrames(move, baseOpts.whiffMode, baseOpts.showBranchWindows)),
   );
   const width = 480;
   const height = 360;
