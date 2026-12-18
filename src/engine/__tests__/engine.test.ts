@@ -596,4 +596,62 @@ describe('v1.3.0: Generic Multi-Form / Stand switcher & Script Alt-Sprites', () 
     const unboundKeys = baseForm.moves.filter((m) => m.category === 'sprites').map((m) => m.nameKey);
     expect(unboundKeys).toEqual(['fair_dead']);
   });
+
+  it('preserves hitbox/projectile-only summon/article attack files and resolves HG_PROJECTILE_COLLISION_SPRITE', async () => {
+    const makePngHeader = (w: number, h: number) => {
+      const b = new Uint8Array(24);
+      b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+      const dv = new DataView(b.buffer);
+      dv.setUint32(16, w, false);
+      dv.setUint32(20, h, false);
+      return b;
+    };
+
+    const textFiles: Record<string, string> = {
+      'config.ini': '[general]\nname="PartnerTest"\n',
+      'scripts/attacks/fspecial_2.gml': `
+        set_attack_value(AT_FSPECIAL_2, AG_CATEGORY, 2);
+        set_num_hitboxes(AT_FSPECIAL_2, 2);
+        set_hitbox_value(AT_FSPECIAL_2, 1, HG_HITBOX_TYPE, 2);
+        set_hitbox_value(AT_FSPECIAL_2, 1, HG_WINDOW, 1);
+        set_hitbox_value(AT_FSPECIAL_2, 1, HG_LIFETIME, 45);
+        set_hitbox_value(AT_FSPECIAL_2, 1, HG_WIDTH, 94);
+        set_hitbox_value(AT_FSPECIAL_2, 1, HG_HEIGHT, 52);
+        set_hitbox_value(AT_FSPECIAL_2, 1, HG_DAMAGE, 3);
+        set_hitbox_value(AT_FSPECIAL_2, 1, HG_PROJECTILE_HSPEED, 12);
+        set_hitbox_value(AT_FSPECIAL_2, 1, HG_PROJECTILE_SPRITE, asset_get("empty_sprite"));
+        set_hitbox_value(AT_FSPECIAL_2, 1, HG_PROJECTILE_COLLISION_SPRITE, sprite_get("pandy_fproj"));
+
+        set_hitbox_value(AT_FSPECIAL_2, 2, HG_HITBOX_TYPE, 2);
+        set_hitbox_value(AT_FSPECIAL_2, 2, HG_WINDOW, 2);
+        set_hitbox_value(AT_FSPECIAL_2, 2, HG_LIFETIME, 8);
+        set_hitbox_value(AT_FSPECIAL_2, 2, HG_WIDTH, 94);
+        set_hitbox_value(AT_FSPECIAL_2, 2, HG_HEIGHT, 52);
+        set_hitbox_value(AT_FSPECIAL_2, 2, HG_DAMAGE, 5);
+      `,
+    };
+    const binFiles: Record<string, Uint8Array> = {
+      'sprites/pandy_fproj_strip4.png': makePngHeader(256, 64),
+    };
+    const src: ModFileSource = {
+      id: 'partner_test',
+      sourceKind: 'folder',
+      canReload: false,
+      listPaths: () => [...Object.keys(textFiles), ...Object.keys(binFiles)],
+      readText: async (p) => textFiles[p] ?? null,
+      readBytes: async (p) => binFiles[p] ?? null,
+      readHeaderBytes: async (p) => binFiles[p] ?? null,
+    };
+
+    const mod = await parseRoAMod(src);
+    const fs2 = mod.moves.find((m) => m.id === 'fspecial_2');
+    expect(fs2).toBeDefined();
+    expect(fs2!.category).toBe('specials');
+    expect(fs2!.totalFrames).toBe(45);
+    expect(fs2!.hitboxes.length).toBe(2);
+    expect(fs2!.hitboxes[0].dynamicOnly).toBe(false);
+    expect(fs2!.hitboxes[0].projectile?.sprite?.key).toBe('pandy_fproj');
+    expect(fs2!.hitboxes[1].dynamicOnly).toBe(false);
+    expect(fs2!.maxDamage).toBe(5);
+  });
 });

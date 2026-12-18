@@ -748,8 +748,8 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       parseWindowEntry(wi, bucket.windows.get(wi), false);
     }
 
-    const totalFrames = hitCursor;
-    const totalFramesWhiff = whiffCursor;
+    let totalFrames = hitCursor;
+    let totalFramesWhiff = whiffCursor;
 
     // Also parse branch/hidden windows defined past AG_NUM_WINDOWS (e.g., grapple/grab/counter follow-ups!)
     const extraWinKeys =
@@ -773,8 +773,72 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     }
 
     const branchWindowCount = extraWinKeys.length;
-    const totalFramesWithBranch = hitCursor;
-    const totalFramesWhiffWithBranch = whiffCursor;
+    let totalFramesWithBranch = hitCursor;
+    let totalFramesWhiffWithBranch = whiffCursor;
+
+    // Article / Stand / summon-only attack scripts often declare hitboxes/projectiles with ZERO windows
+    // and ZERO character sprite (e.g. Pandoria's AT_FSPECIAL_2 / AT_NSPECIAL_2 / AT_USPECIAL_2).
+    // Synthesize a preview window so their hitboxes & projectile trajectories stay inspectable!
+    let isSyntheticHitboxOnly = false;
+    const rawAgSprite = extractSpriteRefName(av.get(AG_CONSTANTS.AG_SPRITE));
+    const hasResolvedMainSprite = Boolean(
+      (rawAgSprite && rawAgSprite.kind === 'sprite' && sprites[rawAgSprite.name.toLowerCase()]) ||
+        sprites[stem.toLowerCase()],
+    );
+    if (windows.length === 0 && bucket.hitboxes.size > 0 && !hasResolvedMainSprite) {
+      let maxHbEnd = 20;
+      for (const hbMap of bucket.hitboxes.values()) {
+        const cr = Math.max(0, Math.trunc(toNum(hbMap.get(HG_CONSTANTS.HG_WINDOW_CREATION_FRAME), 0)));
+        const lf = Math.max(
+          1,
+          Math.trunc(
+            toNum(
+              hbMap.get(HG_CONSTANTS.HG_LIFETIME) ?? hbMap.get(HG_CONSTANTS.HG_PROJECTILE_LIFETIME),
+              1,
+            ),
+          ),
+        );
+        if (cr + lf > maxHbEnd) maxHbEnd = cr + lf;
+      }
+      const previewLen = Math.max(15, Math.min(60, maxHbEnd));
+      windows.push({
+        index: 1,
+        startFrame: 0,
+        endFrame: previewLen - 1,
+        length: previewLen,
+        whiffStartFrame: 0,
+        whiffEndFrame: previewLen - 1,
+        whiffLength: previewLen,
+        animFrames: 1,
+        animStart: 0,
+        hspeed: 0,
+        vspeed: 0,
+        hspeedType: 0,
+        vspeedType: 0,
+        hasWhifflag: false,
+        whifflagValue: 0,
+        windowType: 0,
+        invincibility: 0,
+        cancelType: 0,
+        cancelFrame: 0,
+        hasSfx: false,
+        sfxFrame: 0,
+        gotoWindow: null,
+        hasCustomFriction: false,
+        customAirFriction: null,
+        customGroundFriction: null,
+        customGravity: null,
+      });
+      totalFrames = previewLen;
+      totalFramesWhiff = previewLen;
+      totalFramesWithBranch = previewLen;
+      totalFramesWhiffWithBranch = previewLen;
+      isSyntheticHitboxOnly = true;
+      moveWarnings.push(
+        'Hitbox/projectile-only script (summon/article move with no character sprite or windows — previewing hitboxes & trajectory)',
+      );
+    }
+
     const winByIdx = new Map(windows.map((w) => [w.index, w]));
 
     // Build hitboxes with full HG_PARENT_HITBOX inheritance
@@ -855,7 +919,9 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       let whiffEndFrame: number | null = null;
       let dynamicOnly = false;
 
-      const targetWin = hWin && hWin > 0 ? winByIdx.get(hWin) : undefined;
+      const targetWin =
+        (hWin && hWin > 0 ? winByIdx.get(hWin) : undefined) ??
+        (isSyntheticHitboxOnly ? windows[0] : undefined);
       const outsideNumHitboxes = bucket.numHitboxes !== null && bucket.numHitboxes > 0 && hi > bucket.numHitboxes;
 
       if (targetWin && !outsideNumHitboxes) {
@@ -885,14 +951,24 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       if (hType === 2) {
         hasProjectile = true;
         const projSprRef = extractSpriteRefName(getHb(HG_CONSTANTS.HG_PROJECTILE_SPRITE).value);
+        const projCollRef = extractSpriteRefName(
+          getHb(HG_CONSTANTS.HG_PROJECTILE_COLLISION_SPRITE).value,
+        );
         const projMaskRef = extractSpriteRefName(getHb(HG_CONSTANTS.HG_PROJECTILE_MASK).value);
-        const projSprite = projSprRef && projSprRef.kind === 'sprite' ? (sprites[projSprRef.name.toLowerCase()] ?? null) : null;
+        const resolveProjSprite = (
+          ref: { kind: 'sprite' | 'asset'; name: string } | null,
+        ): SpriteAsset | null =>
+          ref && ref.kind === 'sprite' ? (sprites[ref.name.toLowerCase()] ?? null) : null;
+        const projSprite =
+          resolveProjSprite(projSprRef) ??
+          resolveProjSprite(projCollRef) ??
+          resolveProjSprite(projMaskRef);
         let projOffset: [number, number] | null = null;
         if (projSprite) {
           projOffset = offsets[projSprite.key] ?? [projSprite.frameW / 2, projSprite.frameH / 2];
         }
         projectile = {
-          spriteName: projSprRef?.name ?? null,
+          spriteName: projSprite?.name ?? projSprRef?.name ?? projCollRef?.name ?? null,
           maskName: projMaskRef?.name ?? null,
           sprite: projSprite,
           spriteOffset: projOffset,
@@ -1096,7 +1172,7 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     const { category, displayName } = classifyMove(stem, bucket.atkConst, agCategory);
     const dynamicSnippets = extractDynamicSnippets(bucket.atkConst, dynamicScriptsMap);
 
-    if (totalFrames === 0 && !sprite) continue;
+    if (totalFrames === 0 && !sprite && hitboxes.length === 0) continue;
 
     // WIP fallback: if an attack script sets AG_SPRITE but hasn't defined any windows yet,
     // synthesize a preview window so the artist can still scrub & play the animation.
@@ -1141,7 +1217,7 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       moveWarnings.push('No attack windows defined yet — previewing raw sprite frames');
     }
 
-    if (!sprite && finalTotalFrames > 0) {
+    if (!sprite && finalTotalFrames > 0 && !isSyntheticHitboxOnly) {
       moveWarnings.push('Sprite asset not found in sprites/ (hitboxes & timing still active)');
     }
 
