@@ -7,34 +7,21 @@
 - **零后端、零插件、不上传文件**：全部解析都在你自己的电脑浏览器内存中完成（Edge / Chrome / Firefox / Safari 均可用）。
 - **成品 / 半成品（WIP）都能直接看**：支持单个角色文件夹、`.zip` 压缩包，甚至直接选中整个 Steam 创意工坊 `383980` 总目录按名字搜索、收藏、单个或批量导入。
 - **游戏级坐标与框体还原**：原点 `(0, 0)` 与游戏完全一致（X 轴角色中心、Y 轴脚底地面、向上为 `-Y`），自动处理 `small_sprites = 1` 缩放与 `HG_PARENT_HITBOX` 继承链。
-- **零版权风险**：本仓库只包含工具代码与开源官方模板 `ROA_Character_Template`，不托管任何第三方角色素材。
 
 ![ROA Frame Viewer 中文主界面 — Roland 空前 FAir](docs/screenshots/roland-main-zh.png)
-*示例：查看创意工坊角色 **Roland** 的 **FAir 空前**（开启「挥空帧 1.5×」），直观展示前摇/判定生效/收招/挥空延长彩色时间轴、4 个不同颜色的多重攻击框、击飞角、像素标尺与 `colors.gml` 换色条。*
+*示例：查看创意工坊角色 **Roland** 的 **FAir 空前**（开启「挥空帧 1.5×」）*
 
 ---
 
-## 快速开始（普通用户零门槛）
+## 快速开始
 
-### 方式一：单文件离线版（免安装、断网双击即用，最推荐）
+### 方式一：单文件离线版
 1. 打开本仓库右侧 [**Releases 发布页**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases)，下载唯一的单文件：**[`ROA-Frame-Viewer.html`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer.html)**（仅约 830 KB）。
-2. **不需要装 Node.js、不需要装 Python、不需要装任何浏览器插件、不需要联网**，直接用 Edge / Chrome / Firefox **双击打开**即可使用。
-3. 点顶部 **「打开文件夹」** 或直接把本地角色文件夹 / `.zip` 拖进页面即可查看。
 
-### 方式二：在线网页版（点开即用，免下载）
+### 方式二：在线网页版
 - 直接打开网址即可使用：**https://cuifa01.github.io/ROA-Frame-Viewer/**
 - 同样 **100% 在你的浏览器本地解析**，绝对不会向服务器上传任何 Mod 文件。
 
-### 方式三：开发者从源码运行
-需要 Node.js 18+：
-
-```bash
-npm install
-npm run dev            # 启动本地开发预览 (http://localhost:5173)
-npm test               # 运行单元测试
-npm run build          # 构建标准静态站点到 dist/
-npm run build:offline  # 构建可双击离线运行的单文件 dist-offline/ROA-Frame-Viewer.html
-```
 
 ---
 
