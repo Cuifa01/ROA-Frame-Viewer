@@ -1,0 +1,34 @@
+{
+  "name": "roa-frame-viewer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Open-source client-side Rivals of Aether Workshop character frame data, animation, hurtbox, hitbox, and palette viewer.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "build:offline": "tsc -b && vite build --config vite.offline.config.ts",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "stress-test": "tsx scripts/stress-test-mods.ts"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "gifenc": "^1.0.3",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "upng-js": "^2.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.3"
+  }
+}

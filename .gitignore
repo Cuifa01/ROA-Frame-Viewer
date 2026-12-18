@@ -1,8 +1,10 @@
 # Node / Frontend build
 node_modules/
 dist/
+dist-offline/
 .vite/
 *.local
+*.tsbuildinfo
 
 # Python & legacy prototype generated caches
 __pycache__/

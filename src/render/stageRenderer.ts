@@ -1,0 +1,478 @@
+import {
+  computeProjectileFullPath,
+  getActiveMeleeHitboxes,
+  getActiveProjectiles,
+  getSimulatedOffset,
+  getSpriteFrameIndex,
+} from '../engine/frameMath';
+import type { HitboxData, MoveData, RoAMod, SpriteAsset } from '../engine/types';
+import type { SpriteSurface, SpriteSurfaceCache } from './paletteRenderer';
+
+export const HITBOX_COLORS = [
+  { fill: 'rgba(244, 63, 94, 0.30)', stroke: '#fb7185', glow: 'rgba(244, 63, 94, 0.65)' },
+  { fill: 'rgba(245, 158, 11, 0.30)', stroke: '#fbbf24', glow: 'rgba(245, 158, 11, 0.65)' },
+  { fill: 'rgba(56, 189, 248, 0.30)', stroke: '#38bdf8', glow: 'rgba(56, 189, 248, 0.65)' },
+  { fill: 'rgba(168, 85, 247, 0.30)', stroke: '#c084fc', glow: 'rgba(168, 85, 247, 0.65)' },
+  { fill: 'rgba(52, 211, 153, 0.30)', stroke: '#34d399', glow: 'rgba(52, 211, 153, 0.65)' },
+  { fill: 'rgba(251, 113, 133, 0.30)', stroke: '#f472b6', glow: 'rgba(251, 113, 133, 0.65)' },
+];
+
+export const PROJECTILE_COLOR = {
+  fill: 'rgba(34, 211, 238, 0.26)',
+  stroke: '#22d3ee',
+  glow: 'rgba(34, 211, 238, 0.65)',
+};
+
+export interface StageRenderOptions {
+  zoom: number;
+  panX: number;
+  panY: number;
+  showSprite: boolean;
+  showHitbox: boolean;
+  showHurtbox: boolean;
+  showAngle: boolean;
+  showProjectile: boolean;
+  showGrid: boolean;
+  simMove: boolean;
+  flip: boolean;
+  whiffMode: boolean;
+  paletteIndex: number;
+  rawMask: boolean;
+  hoveredHitboxIndex: number | null;
+  selectedHitboxIndex: number | null;
+}
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+function drawSpriteFrame(
+  ctx: CanvasRenderingContext2D,
+  surface: SpriteSurface,
+  sprite: SpriteAsset,
+  frameIdx: number,
+  offset: [number, number],
+  scale: number,
+): void {
+  const fi = Math.max(0, Math.min(sprite.frames - 1, frameIdx));
+  const fw = surface.frameW;
+  const fh = surface.frameH;
+  const cols = Math.max(1, surface.cols);
+  const sx = (fi % cols) * fw;
+  const sy = Math.floor(fi / cols) * fh;
+  ctx.drawImage(
+    surface.canvas,
+    sx,
+    sy,
+    fw,
+    fh,
+    -offset[0] * scale,
+    -offset[1] * scale,
+    fw * scale,
+    fh * scale,
+  );
+}
+
+function drawHitboxShape(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  shape: number,
+): void {
+  if (shape === 1) {
+    ctx.beginPath();
+    ctx.rect(x - w / 2, y - h / 2, w, h);
+  } else if (shape === 2) {
+    drawRoundedRectPath(ctx, x - w / 2, y - h / 2, w, h, Math.min(w, h) * 0.35);
+  } else {
+    ctx.beginPath();
+    ctx.ellipse(x, y, w / 2, h / 2, 0, 0, Math.PI * 2);
+  }
+}
+
+function drawKnockbackArrow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  hb: HitboxData,
+  zoom: number,
+): void {
+  const isSakurai = hb.angle === 361;
+  const angDeg = isSakurai ? 45 : hb.angle;
+  const rad = (-angDeg * Math.PI) / 180;
+  const len = Math.max(14, Math.min(36, 12 + hb.bkb * 2.1));
+  const tx = x + Math.cos(rad) * len;
+  const ty = y + Math.sin(rad) * len;
+
+  ctx.save();
+  ctx.strokeStyle = isSakurai ? '#fde68a' : '#ffffff';
+  ctx.lineWidth = 1.6 / zoom;
+  if (isSakurai) {
+    ctx.setLineDash([3 / zoom, 2 / zoom]);
+  }
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(tx, ty);
+  ctx.stroke();
+
+  ctx.setLineDash([]);
+  const ah = 5;
+  ctx.beginPath();
+  ctx.moveTo(tx, ty);
+  ctx.lineTo(tx - Math.cos(rad - 0.5) * ah, ty - Math.sin(rad - 0.5) * ah);
+  ctx.moveTo(tx, ty);
+  ctx.lineTo(tx - Math.cos(rad + 0.5) * ah, ty - Math.sin(rad + 0.5) * ah);
+  ctx.stroke();
+
+  // Origin dot
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(x, y, 1.8 / zoom, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+export function renderStage(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  mod: RoAMod | null,
+  move: MoveData | null,
+  frame: number,
+  opts: StageRenderOptions,
+  surfaceCache: SpriteSurfaceCache,
+  onSpriteReady?: () => void,
+): void {
+  // 1. Studio background with subtle radial depth
+  ctx.clearRect(0, 0, width, height);
+  const bgGrad = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.48,
+    20,
+    width * 0.5,
+    height * 0.5,
+    Math.max(width, height) * 0.75,
+  );
+  bgGrad.addColorStop(0, '#131722');
+  bgGrad.addColorStop(1, '#090b10');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  const z = opts.zoom;
+  const originX = width / 2 + opts.panX;
+  const originY = height / 2 + opts.panY;
+
+  // Subtle floor depth fill below ground plane
+  if (originY < height) {
+    const floorGrad = ctx.createLinearGradient(0, originY, 0, Math.min(height, originY + 80));
+    floorGrad.addColorStop(0, 'rgba(30, 41, 59, 0.28)');
+    floorGrad.addColorStop(1, 'rgba(9, 11, 16, 0)');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(0, originY, width, Math.min(80, height - originY));
+  }
+
+  // 2. Pixel Ruler Grid
+  if (opts.showGrid) {
+    const step = 20;
+    const major = 50;
+    const minWX = Math.floor(-originX / z / step) * step;
+    const maxWX = Math.ceil((width - originX) / z / step) * step;
+    const minWY = Math.floor(-originY / z / step) * step;
+    const maxWY = Math.ceil((height - originY) / z / step) * step;
+
+    ctx.lineWidth = 1;
+    for (let gx = minWX; gx <= maxWX; gx += step) {
+      const sx = Math.round(originX + gx * z) + 0.5;
+      ctx.strokeStyle = gx === 0 ? 'rgba(148, 163, 184, 0.30)' : 'rgba(148, 163, 184, 0.05)';
+      ctx.beginPath();
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx, height);
+      ctx.stroke();
+    }
+    for (let gy = minWY; gy <= maxWY; gy += step) {
+      const sy = Math.round(originY + gy * z) + 0.5;
+      ctx.strokeStyle = gy === 0 ? 'rgba(226, 232, 240, 0.45)' : 'rgba(148, 163, 184, 0.05)';
+      ctx.beginPath();
+      ctx.moveTo(0, sy);
+      ctx.lineTo(width, sy);
+      ctx.stroke();
+    }
+
+    // Major 50px ruler ticks & coordinates
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
+    ctx.font = '10px "JetBrains Mono", Consolas, monospace';
+    for (let gx = Math.floor(minWX / major) * major; gx <= maxWX; gx += major) {
+      if (gx === 0) continue;
+      const sx = Math.round(originX + gx * z) + 0.5;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.13)';
+      ctx.beginPath();
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx, height);
+      ctx.stroke();
+      ctx.fillText((gx > 0 ? '+' : '') + gx, sx + 3, originY + 13);
+    }
+    for (let gy = Math.floor(minWY / major) * major; gy <= maxWY; gy += major) {
+      if (gy === 0) continue;
+      const sy = Math.round(originY + gy * z) + 0.5;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.13)';
+      ctx.beginPath();
+      ctx.moveTo(0, sy);
+      ctx.lineTo(width, sy);
+      ctx.stroke();
+      ctx.fillText(String(gy), originX + 4, sy - 3);
+    }
+  }
+
+  // Ground line
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.48)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(0, originY);
+  ctx.lineTo(width, originY);
+  ctx.stroke();
+
+  if (!mod || !move) return;
+
+  const flip = opts.flip ? -1 : 1;
+  const sim = getSimulatedOffset(move, frame, opts.simMove, opts.whiffMode);
+  const drawOriginX = originX + sim.dx * flip * z;
+  const drawOriginY = originY + sim.dy * z;
+  const sprFrameIdx = getSpriteFrameIndex(move, frame, opts.whiffMode);
+
+  ctx.save();
+  ctx.translate(drawOriginX, drawOriginY);
+  ctx.scale(flip * z, z);
+  ctx.imageSmoothingEnabled = false;
+
+  // 3. Hurtbox overlay (always 1x world scale in RoA!)
+  if (opts.showHurtbox && move.hurtboxSprite) {
+    const hurtSurface = surfaceCache.getSurfaceSync(
+      move.hurtboxSprite,
+      { colorData: null, paletteIndex: 0, rawMask: true, applyPalette: false },
+      onSpriteReady,
+    );
+    if (hurtSurface) {
+      const off = move.hurtboxOffset ?? [move.hurtboxSprite.frameW / 2, move.hurtboxSprite.frameH];
+      const hFrame = move.hurtboxIsFallback ? 0 : sprFrameIdx;
+      ctx.save();
+      ctx.globalAlpha = 0.34;
+      drawSpriteFrame(ctx, hurtSurface, move.hurtboxSprite, hFrame, off, 1);
+      ctx.restore();
+    }
+  }
+
+  // 4. Character Sprite (with real colors.gml / init_shader.gml recoloring!)
+  if (opts.showSprite && move.sprite) {
+    const sprSurface = surfaceCache.getSurfaceSync(
+      move.sprite,
+      {
+        colorData: mod.colorData,
+        paletteIndex: opts.paletteIndex,
+        rawMask: opts.rawMask,
+        applyPalette: true,
+      },
+      onSpriteReady,
+    );
+    if (sprSurface) {
+      const off = move.spriteOffset ?? [move.sprite.frameW / 2, move.sprite.frameH * 0.75];
+      drawSpriteFrame(ctx, sprSurface, move.sprite, sprFrameIdx, off, mod.drawScale);
+    }
+  }
+
+  // 5. Projectile trajectories & active projectiles
+  if (opts.showProjectile && move.hasProjectile) {
+    // Draw clear trajectory preview for all projectile hitboxes on this move
+    for (const hb of move.hitboxes) {
+      if (hb.type !== 2 || !hb.projectile) continue;
+      const path = computeProjectileFullPath(hb, 65);
+      if (path.length >= 2) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.58)';
+        ctx.lineWidth = 1.8 / z;
+        ctx.setLineDash([4 / z, 4 / z]);
+        ctx.beginPath();
+        ctx.moveTo(path[0].x, path[0].y);
+        for (let i = 1; i < path.length; i++) {
+          ctx.lineTo(path[i].x, path[i].y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Draw crisp frame-tick markers every 5 frames along flight path
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.78)';
+        for (let i = 0; i < path.length; i += 5) {
+          ctx.beginPath();
+          ctx.arc(path[i].x, path[i].y, 2.2 / z, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    // Draw currently active projectile instances
+    const activeProjs = getActiveProjectiles(move, frame, opts.whiffMode);
+    for (const proj of activeProjs) {
+      const hb = proj.hitbox;
+      // Draw projectile sprite if available
+      if (hb.projectile?.sprite) {
+        const pSurf = surfaceCache.getSurfaceSync(
+          hb.projectile.sprite,
+          {
+            colorData: mod.colorData,
+            paletteIndex: opts.paletteIndex,
+            rawMask: opts.rawMask,
+            applyPalette: true,
+          },
+          onSpriteReady,
+        );
+        if (pSurf) {
+          const pOff = hb.projectile.spriteOffset ?? [
+            hb.projectile.sprite.frameW / 2,
+            hb.projectile.sprite.frameH / 2,
+          ];
+          ctx.save();
+          ctx.translate(proj.x, proj.y);
+          drawSpriteFrame(ctx, pSurf, hb.projectile.sprite, proj.animFrame, pOff, mod.drawScale);
+          ctx.restore();
+        }
+      }
+
+      // Draw projectile hitbox overlay
+      if (opts.showHitbox && hb.w > 0 && hb.h > 0) {
+        const isFocus =
+          opts.hoveredHitboxIndex === hb.index || opts.selectedHitboxIndex === hb.index;
+        ctx.save();
+        ctx.fillStyle = PROJECTILE_COLOR.fill;
+        ctx.strokeStyle = PROJECTILE_COLOR.stroke;
+        ctx.lineWidth = (isFocus ? 2.6 : 1.6) / z;
+        if (isFocus) {
+          ctx.shadowColor = PROJECTILE_COLOR.glow;
+          ctx.shadowBlur = 10;
+        }
+        drawHitboxShape(ctx, proj.x, proj.y, hb.w, hb.h, hb.shape);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        if (opts.showAngle) {
+          drawKnockbackArrow(ctx, proj.x, proj.y, hb, z);
+        }
+      }
+    }
+  }
+
+  // 6. Active Melee Hitboxes
+  if (opts.showHitbox) {
+    const activeHbs = getActiveMeleeHitboxes(move, frame, opts.whiffMode);
+    for (const hb of activeHbs) {
+      if (hb.w <= 0 || hb.h <= 0) continue;
+      const col = HITBOX_COLORS[(hb.index - 1) % HITBOX_COLORS.length];
+      const isFocus =
+        opts.hoveredHitboxIndex === hb.index || opts.selectedHitboxIndex === hb.index;
+
+      ctx.save();
+      ctx.fillStyle = col.fill;
+      ctx.strokeStyle = isFocus ? '#ffffff' : col.stroke;
+      ctx.lineWidth = (isFocus ? 2.6 : 1.6) / z;
+      if (isFocus) {
+        ctx.shadowColor = col.glow;
+        ctx.shadowBlur = 12;
+      }
+      drawHitboxShape(ctx, hb.x, hb.y, hb.w, hb.h, hb.shape);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      if (opts.showAngle) {
+        drawKnockbackArrow(ctx, hb.x, hb.y, hb, z);
+      }
+
+      // Crisp hitbox index label (unflipped so text is always readable!)
+      if (z >= 1.8) {
+        ctx.save();
+        ctx.translate(hb.x, hb.y);
+        ctx.scale(flip / z, 1 / z);
+        ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const tag = `#${hb.index}`;
+        ctx.fillStyle = 'rgba(9, 11, 16, 0.72)';
+        ctx.fillRect(-11, -18, 22, 13);
+        ctx.fillStyle = col.stroke;
+        ctx.fillText(tag, 0, -11.5);
+        ctx.restore();
+      }
+    }
+  }
+
+  // 7. Foot origin crosshair at (0, 0)
+  ctx.strokeStyle = '#34d399';
+  ctx.lineWidth = 1.5 / z;
+  ctx.beginPath();
+  ctx.moveTo(-6, 0);
+  ctx.lineTo(6, 0);
+  ctx.moveTo(0, -6);
+  ctx.lineTo(0, 6);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/** Hit-tests active hitboxes (melee + projectile) under cursor world coordinates. */
+export function hitTestActiveHitbox(
+  move: MoveData | null,
+  frame: number,
+  opts: StageRenderOptions,
+  worldX: number,
+  worldY: number,
+): HitboxData | null {
+  if (!move || !opts.showHitbox) return null;
+  const flip = opts.flip ? -1 : 1;
+  const sim = getSimulatedOffset(move, frame, opts.simMove, opts.whiffMode);
+  const lx = worldX * flip - sim.dx;
+  const ly = worldY - sim.dy;
+
+  const testShape = (cx: number, cy: number, w: number, h: number, shape: number): boolean => {
+    if (w <= 0 || h <= 0) return false;
+    const dx = lx - cx;
+    const dy = ly - cy;
+    if (shape === 1 || shape === 2) {
+      return Math.abs(dx) <= w / 2 && Math.abs(dy) <= h / 2;
+    }
+    const rx = w / 2;
+    const ry = h / 2;
+    return (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1;
+  };
+
+  // Check melee hitboxes in reverse draw order (top-most first)
+  const melee = getActiveMeleeHitboxes(move, frame, opts.whiffMode);
+  for (let i = melee.length - 1; i >= 0; i--) {
+    const hb = melee[i];
+    if (testShape(hb.x, hb.y, hb.w, hb.h, hb.shape)) return hb;
+  }
+
+  // Check projectiles
+  if (opts.showProjectile) {
+    const projs = getActiveProjectiles(move, frame, opts.whiffMode);
+    for (let i = projs.length - 1; i >= 0; i--) {
+      const p = projs[i];
+      if (testShape(p.x, p.y, p.hitbox.w, p.hitbox.h, p.hitbox.shape)) return p.hitbox;
+    }
+  }
+  return null;
+}

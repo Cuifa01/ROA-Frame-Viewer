@@ -589,104 +589,6 @@ def parse_roa_mod(mod_id: str, mod_dir: str, is_self_mod: bool = False):
     }
 
 
-def parse_yomi_hustle(mod_id: str, mod_dir: str):
-    sp_root = os.path.join(mod_dir, "sprites")
-    if not os.path.isdir(sp_root):
-        return None
-    moves = []
-    static_prefix = make_static_prefix(mod_dir)
-    skip_pat = re.compile(r"(kritefile|dimension|blank)", re.I)
-
-    for root, _, files in os.walk(sp_root):
-        pngs = sorted(
-            (f for f in files if f.lower().endswith(".png") and not skip_pat.search(f)),
-            key=natural_key,
-        )
-        if not pngs:
-            continue
-        rel_dir = os.path.relpath(root, sp_root).replace("\\", "/")
-        if rel_dir == "." or rel_dir.startswith("ui"):
-            continue
-        is_vfx = rel_dir.startswith("vfx")
-
-        frames_info = []
-        for fn in pngs:
-            fp = os.path.join(root, fn)
-            try:
-                with Image.open(fp) as im:
-                    w, h = im.size
-                    bb = im.getbbox()
-            except Exception:
-                continue
-            # YOMI Hustle standard 256x256 character sprites stand cleanly at (128, 145)!
-            if w == 256 and h == 256 and not is_vfx:
-                ox, oy = 128.0, 145.0
-            elif is_vfx:
-                ox, oy = w / 2.0, h * 0.60
-            elif bb:
-                ox, oy = (bb[0] + bb[2]) / 2.0, float(bb[3])
-            else:
-                ox, oy = w / 2.0, float(h)
-
-            rel_p = f"sprites/{rel_dir}/{fn}"
-            frames_info.append({
-                "file": fn,
-                "http_path": f"/img/{mod_id}/{rel_p}",
-                "static_path": f"{static_prefix}/{rel_p}",
-                "w": w,
-                "h": h,
-                "ox": ox,
-                "oy": oy,
-            })
-        if not frames_info:
-            continue
-        step = 5
-        cat = "YOMI VFX" if is_vfx else ("YOMI E.G.O" if "EGOSuper" in rel_dir else "YOMI 动作")
-        moves.append({
-            "id": "yomi_" + rel_dir.replace("/", "_"),
-            "name": rel_dir.replace("Attacks/", "").replace("EGOSupers/", "EGO/"),
-            "category": cat,
-            "kind": "sequence",
-            "atk_const": rel_dir,
-            "total_frames": len(frames_info) * step,
-            "startup": None,
-            "charge_window": None,
-            "has_dynamic_logic": False,
-            "max_x_reach": None,
-            "min_x_reach": None,
-            "max_up_reach": None,
-            "max_damage": 0,
-            "sequence_frames": frames_info,
-            "step_per_frame": step,
-            "windows": [{
-                "index": 1,
-                "start_frame": 0,
-                "end_frame": len(frames_info) * step - 1,
-                "length": len(frames_info) * step,
-                "anim_frames": len(frames_info),
-                "anim_start": 0,
-                "hspeed": 0,
-                "vspeed": 0,
-                "hspeed_type": 0,
-                "has_whifflag": False,
-                "window_type": 0,
-            }],
-            "hitboxes": [],
-            "source_file": f"sprites/{rel_dir}/",
-        })
-    return {
-        "id": mod_id,
-        "name": "YOMI Red Mist (动作拆帧)",
-        "author": "TheJokingHydra",
-        "type": "yomi_seq",
-        "small_sprites": 0,
-        "draw_scale": 2,
-        "move_count": len(moves),
-        "sprite_count": sum(len(m["sequence_frames"]) for m in moves),
-        "moves": sorted(moves, key=lambda x: (x["category"], x["name"])),
-    }
-
-
 def build_catalog(scan_dir: str = None):
     global ACTIVE_SCAN_DIR
     target = os.path.abspath(scan_dir or ACTIVE_SCAN_DIR)
@@ -708,10 +610,6 @@ def build_catalog(scan_dir: str = None):
             continue
         if os.path.isfile(os.path.join(fp, "config.ini")) and os.path.isdir(os.path.join(fp, "scripts")):
             mods.append(parse_roa_mod(folder, fp))
-        elif folder.startswith("YOMI_Hustle_"):
-            ym = parse_yomi_hustle(folder, fp)
-            if ym:
-                mods.append(ym)
     return {"mods": mods, "scan_dir": target}
 
 
