@@ -67,6 +67,11 @@ function getFavoriteKey(item: { id: string; numericId: string | null }): string 
 
 function pickPreferredMoveId(mod: RoAMod | null): string | null {
   if (!mod || mod.moves.length === 0) return null;
+  const idleMove =
+    mod.moves.find((m) => m.id === 'move_idle' || m.nameKey === 'idle') ??
+    mod.moves.find((m) => m.kind === 'movement' && m.nameKey.toLowerCase().startsWith('idle'));
+  if (idleMove) return idleMove.id;
+
   const order = ['ftilt', 'fstrong', 'nair', 'fair', 'jab', 'dattack', 'nspecial'];
   for (const id of order) {
     const found = mod.moves.find((m) => m.id === id);
