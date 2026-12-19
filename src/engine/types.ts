@@ -4,8 +4,11 @@ export type MoveCategoryKey =
   | 'aerials'
   | 'specials'
   | 'extra'
+  | 'taunts'
   | 'movement'
   | 'sprites';
+
+export type MoveMechanicTag = 'counter' | 'grab' | 'stance' | 'super';
 
 export interface SpriteAsset {
   name: string;
@@ -77,6 +80,9 @@ export interface ProjectileData {
 }
 
 export interface HitboxData {
+  /** Origin in a simulated secondary player's own attack grid. */
+  sourcePlayer?: number;
+  sourceIndex?: number;
   index: number;
   name: string;
   parentHitbox: number | null;
@@ -150,6 +156,7 @@ export interface MoveSpriteVariant {
 }
 
 export interface CharacterForm {
+  trigger?: import('./formDetector').FormTriggerSpec;
   id: string;
   label: string;
   isDefault: boolean;
@@ -160,6 +167,7 @@ export interface CharacterForm {
 }
 
 export interface MoveData {
+  scene?: import('./simulation').Scene;
   id: string;
   nameKey: string; // canonical key e.g. 'ftilt' or raw stem
   displayName: string;
@@ -184,6 +192,8 @@ export interface MoveData {
   chargeWindow: number | null;
   chargeMaxLength: number | null;
   offLedge: boolean;
+  usesCustomGravity?: boolean;
+  movementStats?: Pick<CharacterStats, 'gravitySpeed' | 'maxFall' | 'groundFriction' | 'airFriction'>;
   hasDynamicLogic: boolean;
   dynamicSnippets: DynamicScriptSnippet[];
   rawSource: string;
@@ -192,6 +202,11 @@ export interface MoveData {
   maxUpReach: number | null;
   maxDamage: number;
   hasProjectile: boolean;
+  tags?: MoveMechanicTag[];
+  /** If this move is a variant or follow-up of a parent move (e.g. DSpecial Air, DSpecial 2, counter AT_EXTRA_2). */
+  parentMoveId?: string | null;
+  /** How this derived move is triggered from its parent. */
+  derivedReason?: 'air' | 'ground' | 'followup' | 'hit' | 'counter' | 'stance' | 'variant' | null;
   sprite: SpriteAsset | null;
   spriteOffset: [number, number] | null;
   spriteOffsetIsFallback: boolean;
@@ -278,6 +293,7 @@ export interface ParseDiagnostic {
 }
 
 export interface RoAMod {
+  scripts?: Record<string, string>;
   id: string;
   numericId: string | null;
   name: string;

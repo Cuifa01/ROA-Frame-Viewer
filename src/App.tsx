@@ -1,3 +1,4 @@
+import { simulate, focusScene } from './engine/simulation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CharacterLibraryModal,
@@ -59,10 +60,10 @@ const DEFAULT_RENDER_OPTS: StageRenderOptions = {
   showAngle: true,
   showProjectile: true,
   showGrid: true,
+  floor: true,
   simMove: false,
   flip: false,
   whiffMode: false,
-  showBranchWindows: false,
   useAirSprite: false,
   activeAltSpriteId: null,
   showDummy: false,
@@ -351,7 +352,7 @@ const ViewerWorkspace: React.FC = () => {
     };
   }, [activeMod, activeForm]);
 
-  const activeMove = useMemo(
+  const baseMove = useMemo(
     () =>
       activeModView?.moves.find((mv) => mv.id === selectedMoveId) ??
       activeModView?.moves[0] ??
@@ -359,14 +360,31 @@ const ViewerWorkspace: React.FC = () => {
     [activeModView, selectedMoveId],
   );
 
+  const simulatedMove = useMemo(() => {
+    if (!baseMove || !activeModView || renderOpts.staticOnly) return baseMove;
+    return simulate(activeModView, baseMove, {
+      air: renderOpts.useAirSprite || renderOpts.activeAltSpriteId === 'air' ? true : undefined,
+      movement: renderOpts.simMove,
+      whiff: renderOpts.whiffMode,
+      hold: renderOpts.hold,
+      strongCharge: renderOpts.strongCharge,
+      floor: renderOpts.floor,
+      floorLeft: renderOpts.floorLeft,
+      floorRight: renderOpts.floorRight,
+    });
+  }, [baseMove, activeModView, renderOpts.staticOnly, renderOpts.useAirSprite, renderOpts.activeAltSpriteId,
+      renderOpts.simMove, renderOpts.whiffMode, renderOpts.hold, renderOpts.strongCharge, renderOpts.floor, renderOpts.floorLeft, renderOpts.floorRight]);
+  const activeMove = useMemo(() => simulatedMove ? focusScene(simulatedMove,renderOpts.focus) : null,
+    [simulatedMove,renderOpts.focus]);
+
   const totalFrames = Math.max(
     1,
-    getEffectiveTotalFrames(activeMove, renderOpts.whiffMode, renderOpts.showBranchWindows),
+    getEffectiveTotalFrames(activeMove, renderOpts.whiffMode),
   );
 
   // Clamp frame if whiffMode or move changes
   useEffect(() => {
-    setFrame((f) => (f >= totalFrames ? 0 : f));
+    setFrame((f) => Math.min(f, totalFrames - 1));
   }, [totalFrames]);
 
   const ingestSources = useCallback(
@@ -413,8 +431,11 @@ const ViewerWorkspace: React.FC = () => {
           ...prev,
           paletteIndex: 0,
           rawMask: false,
-          showBranchWindows: false,
-          useAirSprite: false,
+          hold: undefined,
+      strongCharge: undefined,
+          floorLeft: undefined,
+          floorRight: undefined,
+          focus: undefined,          useAirSprite: false,
           activeAltSpriteId: null,
           hoveredHitboxIndex: null,
           selectedHitboxIndex: null,
@@ -665,8 +686,11 @@ const ViewerWorkspace: React.FC = () => {
       ...prev,
       paletteIndex: 0,
       rawMask: false,
-      showBranchWindows: false,
-      useAirSprite: false,
+      hold: undefined,
+      strongCharge: undefined,
+      floorLeft: undefined,
+      floorRight: undefined,
+      focus: undefined,      useAirSprite: false,
       activeAltSpriteId: null,
       hoveredHitboxIndex: null,
       selectedHitboxIndex: null,
@@ -709,8 +733,11 @@ const ViewerWorkspace: React.FC = () => {
         ...prev,
         paletteIndex: 0,
         rawMask: false,
-        showBranchWindows: false,
-        useAirSprite: false,
+        hold: undefined,
+      strongCharge: undefined,
+        floorLeft: undefined,
+        floorRight: undefined,
+        focus: undefined,        useAirSprite: false,
         activeAltSpriteId: null,
         hoveredHitboxIndex: null,
         selectedHitboxIndex: null,
@@ -734,8 +761,9 @@ const ViewerWorkspace: React.FC = () => {
     setFrame(0);
     setRenderOpts((prev) => ({
       ...prev,
-      showBranchWindows: false,
-      useAirSprite: false,
+      hold: undefined,
+      strongCharge: undefined,
+      focus: undefined,      useAirSprite: false,
       activeAltSpriteId: null,
       hoveredHitboxIndex: null,
       selectedHitboxIndex: null,
@@ -754,8 +782,9 @@ const ViewerWorkspace: React.FC = () => {
     setFrame(0);
     setRenderOpts((prev) => ({
       ...prev,
-      showBranchWindows: false,
-      useAirSprite: false,
+      hold: undefined,
+      strongCharge: undefined,
+      focus: undefined,      useAirSprite: false,
       activeAltSpriteId: null,
       hoveredHitboxIndex: null,
       selectedHitboxIndex: null,
@@ -928,8 +957,9 @@ const ViewerWorkspace: React.FC = () => {
         ...prev,
         paletteIndex: 0,
         rawMask: false,
-        showBranchWindows: false,
-        useAirSprite: false,
+        hold: undefined,
+      strongCharge: undefined,
+        focus: undefined,        useAirSprite: false,
         activeAltSpriteId: null,
         hoveredHitboxIndex: null,
         selectedHitboxIndex: null,
@@ -1029,7 +1059,13 @@ const ViewerWorkspace: React.FC = () => {
   };
 
   const handleUpdateOpts = useCallback((patch: Partial<StageRenderOptions>) => {
-    setRenderOpts((prev) => ({ ...prev, ...patch }));
+    if (['hold', 'staticOnly'].some(key => key in patch)) setFrame(0);
+    setRenderOpts(prev => ({
+      ...prev,
+      ...('hold' in patch
+        ? { focus: undefined, selectedHitboxIndex: null, hoveredHitboxIndex: null } : {}),
+      ...patch,
+    }));
   }, []);
 
   const handleExportPng = () => {
@@ -1141,8 +1177,9 @@ const ViewerWorkspace: React.FC = () => {
             frame={frame}
             renderOpts={renderOpts}
             onUpdateOpts={handleUpdateOpts}
-            onResetView={() => handleUpdateOpts({ zoom: 2.5, panX: 0, panY: 56 })}
+            onResetView={() => handleUpdateOpts({ zoom: 2.5, panX: 0, panY: 56, floorLeft: undefined, floorRight: undefined })}
             onSelectHitbox={(hbIdx) => handleUpdateOpts({ selectedHitboxIndex: hbIdx })}
+            onSelectMove={handleSelectMove}
             surfaceCache={surfaceCacheRef.current}
             canvasRef={canvasRef}
           />
@@ -1153,10 +1190,6 @@ const ViewerWorkspace: React.FC = () => {
             playing={playing}
             speed={speed}
             whiffMode={renderOpts.whiffMode}
-            showBranchWindows={renderOpts.showBranchWindows}
-            onToggleBranchWindows={() =>
-              setRenderOpts((prev) => ({ ...prev, showBranchWindows: !prev.showBranchWindows }))
-            }
             onTogglePlay={() => setPlaying((p) => !p)}
             onStep={(delta) => {
               setPlaying(false);
@@ -1178,16 +1211,9 @@ const ViewerWorkspace: React.FC = () => {
           hoveredHitboxIndex={renderOpts.hoveredHitboxIndex}
           selectedHitboxIndex={renderOpts.selectedHitboxIndex}
           onSelectHitbox={(hbIdx) => handleUpdateOpts({ selectedHitboxIndex: hbIdx })}
-          onJumpToFrame={(f, enableBranch) => {
+          onJumpToFrame={(f) => {
             setPlaying(false);
-            const nextBranch = enableBranch ? true : renderOpts.showBranchWindows;
-            if (enableBranch && !renderOpts.showBranchWindows) {
-              setRenderOpts((prev) => ({ ...prev, showBranchWindows: true }));
-            }
-            const cap = Math.max(
-              1,
-              getEffectiveTotalFrames(activeMove, renderOpts.whiffMode, nextBranch),
-            );
+            const cap = Math.max(1, getEffectiveTotalFrames(activeMove, renderOpts.whiffMode));
             setFrame(Math.max(0, Math.min(cap - 1, f)));
           }}
         />

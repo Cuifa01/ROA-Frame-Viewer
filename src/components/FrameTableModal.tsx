@@ -147,7 +147,7 @@ export const FrameTableModal: React.FC<FrameTableModalProps> = ({
           </div>
 
           <div className="cat-pills">
-            {(['all', 'normals', 'strongs', 'aerials', 'specials', 'extra'] as const).map((k) => (
+            {(['all', 'normals', 'strongs', 'aerials', 'specials', 'extra', 'taunts'] as const).map((k) => (
               <button
                 key={k}
                 className={`cat-pill ${catFilter === k ? 'active' : ''}`}

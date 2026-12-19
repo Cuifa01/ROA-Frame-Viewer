@@ -77,6 +77,9 @@ interface ScopeFrame {
 }
 
 export class GmlVM {
+  public onInstanceRead?: (vars: Map<string, GmlValue>, name: string) => void;
+  public resolveInstance?: (id: GmlValue) => Map<string, GmlValue> | undefined;
+  public resolveTargets?: (id: GmlValue) => Map<string, GmlValue>[];
   public instanceVars: Map<string, GmlValue> = new Map();
   public lockedVars: Map<string, GmlValue> = new Map();
   public globalVars: Map<string, GmlValue> = new Map();
@@ -90,7 +93,15 @@ export class GmlVM {
   private dsGrids: Map<number, { w: number; h: number; data: GmlValue[] }> = new Map();
   private nextDsId = 1;
 
+  // Optional cumulative array/grid budget for repeated preview scripts.
+  public allocationLimit = Infinity;
+  private reserve(count: number) {
+    if (count > this.allocationLimit) throw new StepLimitError();
+    this.allocationLimit -= count;
+  }
+
   private steps = 0;
+  get stepCount() { return this.steps; }
   private maxSteps = 120_000;
   private callDepth = 0;
   private maxCallDepth = 64;
@@ -169,6 +180,15 @@ export class GmlVM {
         this.defines = prevDefines;
       }
     }
+  }
+
+  // Nested scripts share the caller's step and recursion limits.
+  public runNested(program: GmlProgram): GmlValue {
+    const previous = this.defines;
+    this.defines = new Map(Object.entries(program.defines));
+    this.defines.set('$event', {params: [], body: program.main});
+    try { return this.callDefine('$event', []); }
+    finally { this.defines = previous; }
   }
 
   public callDefine(name: string, args: GmlValue[]): GmlValue {
@@ -289,9 +309,24 @@ export class GmlVM {
         return;
       case 'with': {
         const tgt = this.evalExpr(stmt.target, frame);
-        // Only run `with` when targeting self (-1); otherwise skip cleanly
-        if (tgt === -1) {
-          this.execStmt(stmt.body, frame);
+        const caller = this.instanceVars;
+        const targets = this.resolveTargets?.(tgt) ?? (tgt === -1 ? [caller] : []);
+        for (const target of targets) {
+          const previous = target.get('other');
+          this.instanceVars = target;
+          target.set('other', caller.get('id') ?? -1);
+          let broke = false;
+          try {
+            this.execStmt(stmt.body, frame);
+          } catch (err) {
+            if (err instanceof BreakSignal) broke = true;
+            else if (!(err instanceof ContinueSignal)) throw err;
+          } finally {
+            if (previous === undefined) target.delete('other');
+            else target.set('other', previous);
+            this.instanceVars = caller;
+          }
+          if (broke) break;
         }
         return;
       }
@@ -546,6 +581,7 @@ export class GmlVM {
     }
     if (frame.locals.has(name)) return frame.locals.get(name);
     if (this.lockedVars.has(name)) return this.lockedVars.get(name);
+    this.onInstanceRead?.(this.instanceVars, name);
     if (this.instanceVars.has(name)) return this.instanceVars.get(name);
     if (this.enums.has(name)) return this.enums.get(name);
     if (Object.prototype.hasOwnProperty.call(ALL_ROA_CONSTANTS, name)) {
@@ -578,6 +614,11 @@ export class GmlVM {
         return;
       }
       const obj = this.evalExpr(target.object, frame);
+      const instance = this.resolveInstance?.(obj);
+      if (instance) {
+        instance.set(target.property, value);
+        return;
+      }
       if (obj && typeof obj === 'object' && !Array.isArray(obj) && !isRoaRef(obj)) {
         (obj as Record<string, unknown>)[target.property] = value;
       }
@@ -641,6 +682,11 @@ export class GmlVM {
       }
     }
     const obj = this.evalExpr(objExpr, frame);
+    const instance = this.resolveInstance?.(obj);
+    if (instance) {
+      this.onInstanceRead?.(instance, prop);
+      return instance.get(prop) ?? 0;
+    }
     if (obj && typeof obj === 'object' && !Array.isArray(obj) && !isRoaRef(obj)) {
       return (obj as Record<string, GmlValue>)[prop] ?? 0;
     }
@@ -726,6 +772,26 @@ export class GmlVM {
       const v1 = toNum(a[1]);
       return v0 + (v1 - v0) * toNum(a[2]);
     });
+    // Workshop scripts often drive recovery velocity with an easing curve.
+    const easing: Record<string, (t: number) => number> = {
+      quad: t => t * t,
+      cubic: t => t ** 3,
+      quart: t => t ** 4,
+      sine: t => 1 - Math.cos(t * Math.PI / 2),
+      expo: t => t === 0 ? 0 : 2 ** (10 * (t - 1)),
+      circ: t => 1 - Math.sqrt(Math.max(0, 1 - t * t)),
+    };
+    for (const [name, curve] of Object.entries(easing)) {
+      for (const mode of ['In', 'Out', 'InOut']) {
+        b.set('ease_' + name + mode, ([from, to, time, duration]) => {
+          const total = toNum(duration);
+          const t = total > 0 ? Math.max(0, Math.min(1, toNum(time) / total)) : 1;
+          const ratio = mode === 'In' ? curve(t) : mode === 'Out' ? 1 - curve(1 - t)
+            : t < 0.5 ? curve(2 * t) / 2 : 1 - curve(2 - 2 * t) / 2;
+          return toNum(from) + (toNum(to) - toNum(from)) * ratio;
+        });
+      }
+    }
     b.set('power', (a) => Math.pow(toNum(a[0]), toNum(a[1])));
     b.set('sqrt', (a) => Math.sqrt(Math.max(0, toNum(a[0]))));
     b.set('sqr', (a) => {
@@ -828,6 +894,7 @@ export class GmlVM {
     // Arrays
     b.set('array_create', (a) => {
       const n = Math.max(0, Math.min(50_000, Math.trunc(toNum(a[0]))));
+      this.reserve(n);
       const fill = a.length >= 2 ? a[1] : 0;
       return new Array<GmlValue>(n).fill(fill);
     });
@@ -853,6 +920,15 @@ export class GmlVM {
       }
       return 1;
     });
+    const arrFindIndex = (a: GmlValue[]) => {
+      if (!Array.isArray(a[0]) || a.length < 2) return -1;
+      for (let i = 0; i < a[0].length; i++) {
+        if (this.valuesEqual(a[0][i], a[1])) return i;
+      }
+      return -1;
+    };
+    b.set('array_find_index', arrFindIndex);
+    b.set('array_get_index', arrFindIndex);
 
     // DS Lists / Maps / Grids
     b.set('ds_list_create', () => {
@@ -873,10 +949,26 @@ export class GmlVM {
       const list = isRoaRef(ref) && ref.id !== undefined ? this.dsLists.get(ref.id) : undefined;
       return list ? (list[Math.trunc(toNum(a[1]))] ?? 0) : 0;
     });
+    b.set('ds_list_find_index', (a) => {
+      const ref = a[0];
+      const list = isRoaRef(ref) && ref.id !== undefined ? this.dsLists.get(ref.id) : undefined;
+      if (!list || a.length < 2) return -1;
+      for (let i = 0; i < list.length; i++) {
+        if (this.valuesEqual(list[i], a[1])) return i;
+      }
+      return -1;
+    });
     b.set('ds_list_size', (a) => {
       const ref = a[0];
       const list = isRoaRef(ref) && ref.id !== undefined ? this.dsLists.get(ref.id) : undefined;
       return list ? list.length : 0;
+    });
+    b.set('ds_list_delete', (a) => {
+      const ref = a[0];
+      const list = isRoaRef(ref) && ref.id !== undefined ? this.dsLists.get(ref.id) : undefined;
+      const idx = Math.trunc(toNum(a[1], -1));
+      if (list && idx >= 0 && idx < list.length) list.splice(idx, 1);
+      return 0;
     });
     b.set('ds_list_destroy', (a) => {
       const ref = a[0];
@@ -921,6 +1013,7 @@ export class GmlVM {
       const id = this.nextDsId++;
       const w = Math.max(0, Math.min(2000, Math.trunc(toNum(a[0]))));
       const h = Math.max(0, Math.min(2000, Math.trunc(toNum(a[1]))));
+      this.reserve(w*h);
       this.dsGrids.set(id, { w, h, data: new Array<GmlValue>(w * h).fill(0) });
       return { __roaRef: 'ds_grid', name: `ds_grid_${id}`, id };
     });

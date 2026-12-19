@@ -28,6 +28,7 @@ import type {
   HitboxData,
   MoveCategoryKey,
   MoveData,
+  MoveMechanicTag,
   MoveSpriteVariant,
   ParseDiagnostic,
   ProjectileData,
@@ -173,30 +174,159 @@ function inferStemFromAtkConst(atkConst: string, fallbackStem: string): string {
   return fallbackStem.toLowerCase();
 }
 
+const TAUNT_OR_MISC_RE =
+  /^(?:_?taunt\w*|_?intro\w*|_?win\w*|_?victory\w*|_?lose\w*|_?phone\w*|phone_open|_?runes?\w*|_?seasonal\w*|blank_attack|muno\w*|codec\w*|emote\w*|dance\w*)$/i;
+const THROW_OR_GRAB_FOLLOW_RE = /(?:^|_)([nfudb]?throw|pummel|grab_?follow)\b/i;
+const SUPER_MOVE_RE = /(?:^|_)(finalstrong|final_?smash|furioso|ultimate|super_?art)\b/i;
+
 function classifyMove(
   stem: string,
   atkConst: string,
   agCategory: number,
+  customName?: string | null,
 ): { category: MoveCategoryKey; order: number; displayName: string } {
-  const std = STANDARD_MOVES[stem.toLowerCase()];
+  const low = stem.toLowerCase();
+  const constStem = atkConst.startsWith('AT_') ? atkConst.slice(3).toLowerCase() : '';
+  const customLow = (customName ?? '').toLowerCase();
+  const customNamesAttack =
+    customLow.length > 0 &&
+    /(?:^|[\s_])(?:jab|dattack|ftilt|utilt|dtilt|fstrong|ustrong|dstrong|nair|fair|bair|uair|dair|nspecial|fspecial|uspecial|dspecial|throw)\b/i.test(
+      customLow,
+    );
+
+  // 1. Explicit taunt / utility / intro / phone / rune slots never belong in specials
+  //    (unless customName explicitly repurposes a utility slot like AT_PHONE for a real attack, e.g. "Staff DAir")
+  if (!customNamesAttack && (TAUNT_OR_MISC_RE.test(low) || (constStem && TAUNT_OR_MISC_RE.test(constStem)))) {
+    const stdTaunt = STANDARD_MOVES[low] ?? (constStem ? STANDARD_MOVES[constStem] : undefined);
+    if (stdTaunt) {
+      return { category: 'taunts', order: stdTaunt.order, displayName: stdTaunt.labelEn };
+    }
+    return { category: 'taunts', order: 62, displayName: stem };
+  }
+
+  // 2. Throws & grab follow-ups (e.g. uspecial_fthrow) always go to extra, never specials
+  if (THROW_OR_GRAB_FOLLOW_RE.test(low) || (constStem && THROW_OR_GRAB_FOLLOW_RE.test(constStem))) {
+    const stdThrow = STANDARD_MOVES[low] ?? (constStem ? STANDARD_MOVES[constStem] : undefined);
+    if (stdThrow) {
+      return { category: 'extra', order: stdThrow.order, displayName: stdThrow.labelEn };
+    }
+    return { category: 'extra', order: 53, displayName: stem };
+  }
+
+  // 3. Exact standard slot match (core specials stay in 'specials', *_2 specials go to 'extra')
+  const std = STANDARD_MOVES[low];
   if (std) {
     return { category: std.category, order: std.order, displayName: std.labelEn };
   }
-  // Check by AT_ constant stripped
-  const constStem = atkConst.startsWith('AT_') ? atkConst.slice(3).toLowerCase() : '';
   if (constStem && STANDARD_MOVES[constStem]) {
     const s = STANDARD_MOVES[constStem];
     return { category: s.category, order: s.order, displayName: s.labelEn };
   }
 
-  // Infer category from name or AG_CATEGORY
-  const low = stem.toLowerCase();
-  if (/special/.test(low)) return { category: 'specials', order: 42, displayName: stem };
-  if (/strong/.test(low)) return { category: 'strongs', order: 16, displayName: stem };
-  if (/air\b/.test(low)) return { category: 'aerials', order: 26, displayName: stem };
+  // 4. Super / Ultimate moves go to extra
+  const hint = `${low} ${(customName ?? '').toLowerCase()}`;
+  if (SUPER_MOVE_RE.test(low) || SUPER_MOVE_RE.test(hint)) {
+    return { category: 'extra', order: 49, displayName: stem };
+  }
+
+  // 5. Prefixed weapon/mode variants (e.g. staff_fstrong, staff_nair, staff_ftilt)
+  if (/(?:^|[\s_])(?:f|u|d)strong\b/i.test(hint)) return { category: 'strongs', order: 16, displayName: stem };
+  if (/(?:^|[\s_])(?:n|f|b|u|d)air\b/i.test(hint)) return { category: 'aerials', order: 26, displayName: stem };
+  if (/(?:^|[\s_])(?:jab|dattack|ftilt|utilt|dtilt)\b/i.test(hint)) return { category: 'normals', order: 8, displayName: stem };
   if (agCategory === 1) return { category: 'aerials', order: 28, displayName: stem };
-  if (agCategory === 2) return { category: 'specials', order: 48, displayName: stem };
-  return { category: 'extra', order: 60, displayName: stem };
+
+  // Unknown custom attacks (including AG_CATEGORY == 2) stay in 'extra' instead of flooding 'specials'
+  return { category: 'extra', order: 58, displayName: stem };
+}
+
+function detectMoveTags(
+  stem: string,
+  atkConst: string,
+  customName: string | null,
+  category: MoveCategoryKey,
+  windows: AttackWindow[],
+  hitboxes: HitboxData[],
+  dynamicSnippets: Array<{ file: string; code: string }>,
+): MoveMechanicTag[] {
+  if (category === 'taunts' || category === 'movement' || category === 'sprites') return [];
+  const tags: MoveMechanicTag[] = [];
+  const nameHint = `${stem} ${atkConst} ${customName ?? ''}`.toLowerCase();
+  const scriptBlob = dynamicSnippets.map((s) => s.code).join('\n');
+  const gotHitBlob = dynamicSnippets
+    .filter((s) => s.file.toLowerCase().includes('got_hit'))
+    .map((s) => s.code)
+    .join('\n');
+
+  // Counter / Guard / Parry special
+  // Note: got_hit.gml may merely call sound_stop() when interrupted; require actual counter/guard reaction.
+  const gotHitTriggersCounter =
+    gotHitBlob.length > 0 &&
+    /\b(window\s*=|set_attack\s*\(|counter\w*|super_armor|invincible|take_damage|set_hitbox_value|parry|guard|block)\b/i.test(
+      gotHitBlob,
+    );
+  const attackUpdateCounter =
+    (category === 'specials' || category === 'extra') &&
+    (/\bcounter\s*\(|\bcounter_(?:target|effectiveness|hit|window|timer|active|triggered|state)\b|\bguard_(?:hit|success|counter)\b/i.test(
+      scriptBlob,
+    ) ||
+      (windows.some((w) => w.invincibility === 1 || w.invincibility === 3) &&
+        /\b(counter|guard|block|got_hit)\b/i.test(scriptBlob)));
+  if (
+    gotHitTriggersCounter ||
+    attackUpdateCounter ||
+    /\b(counter|parry|guard|riposte)\b/i.test(nameHint)
+  ) {
+    tags.push('counter');
+  }
+
+  // Command grab / Throw (only inspect positive attack_update / hit_player snippets; never tag generic normals/aerials)
+  const grabBlob = dynamicSnippets
+    .filter((s) => {
+      const f = s.file.toLowerCase();
+      if (!f.includes('attack_update') && !f.includes('hit_player')) return false;
+      const head = s.code.split(/\r?\n/, 2).join(' ');
+      // Ignore negated guards like `if (attack != AT_JAB ...)`
+      if (new RegExp(`!=\\s*${atkConst}\\b`).test(head)) return false;
+      return true;
+    })
+    .map((s) => s.code)
+    .join('\n');
+  const isNamedGrab =
+    THROW_OR_GRAB_FOLLOW_RE.test(stem) ||
+    THROW_OR_GRAB_FOLLOW_RE.test(atkConst) ||
+    /\b(grab|throw|command_?grab|pummel)\b/i.test(customName ?? '');
+  const hasExplicitGrabLogic =
+    (category === 'specials' || category === 'extra' || category === 'strongs') &&
+    grabBlob.length > 0 &&
+    (/\b\w*grab(?:bed|bing)?(?:_?player|_?target|_?obj)?\s*=\s*(?!false\b|0\b|noone\b)/i.test(grabBlob) ||
+      /\b\w*grab(?:bed)?\s*==\s*true\b/i.test(grabBlob) ||
+      /\b(?:grabbed_?player|grab_?player|grab_?target)\s*!=\s*noone\b/i.test(grabBlob) ||
+      /\bset_attack\s*\(\s*AT_[NFUDB]THROW\b/i.test(grabBlob) ||
+      /\bpummel\b/i.test(grabBlob));
+  if (isNamedGrab || hasExplicitGrabLogic) {
+    tags.push('grab');
+  }
+
+  // Stance / Mode / Ammo / Form switch (utility special/extra toggling a character state variable)
+  if (
+    (category === 'specials' || category === 'extra') &&
+    hitboxes.length === 0 &&
+    /\b(stance|mode|form|ammo|bullet|dust|weapon|style|card|element|swap|switch)\w*\s*(?:=|\+=|-=|\+\+)/i.test(
+      scriptBlob,
+    )
+  ) {
+    tags.push('stance');
+  }
+
+  // Super / Ultimate / Meter-spending finisher
+  if (
+    SUPER_MOVE_RE.test(nameHint) ||
+    /\b(super_?meter|meter|gauge|furioso|limit_?break|burst)\w*\s*(?:>=|==|-=|=\s*0)/i.test(scriptBlob)
+  ) {
+    tags.push('super');
+  }
+
+  return tags;
 }
 
 export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
@@ -332,6 +462,16 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     .filter((p) => /^scripts\/attacks\/[^/]+\.gml$/i.test(p))
     .sort();
 
+  const scripts: Record<string, string> = { init: initText ?? '' };
+  for (const [path, text] of Object.entries(dynamicScriptsMap)) scripts[path.slice(8, -4)] = text;
+  for (const extraDraw of ['pre_draw', 'post_draw'] as const) {
+    const txt = await readTextCI(`scripts/${extraDraw}.gml`);
+    if (txt) scripts[extraDraw] = txt;
+  }
+  for (const path of lowerToExact.values()) {
+    const match = /^scripts\/(user_event\d+|article(?:\d+|_solid|_platform)_(?:init|update))\.gml$/i.exec(path);
+    if (match) scripts[match[1].toLowerCase()] = (await source.readText(path)) ?? '';
+  }
   const parsedAttacks: Array<{ path: string; stem: string; raw: string; program: GmlProgram }> = [];
   for (const atkPath of attackFiles) {
     const raw = await source.readText(atkPath);
@@ -883,7 +1023,10 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       const hWin = winVal !== undefined ? Math.trunc(toNum(winVal, 0)) : null;
       const creation = Math.max(0, Math.trunc(getHbNum(HG_CONSTANTS.HG_WINDOW_CREATION_FRAME, 0)));
       const rawLifetime = getHb(HG_CONSTANTS.HG_LIFETIME).value ?? getHb(HG_CONSTANTS.HG_PROJECTILE_LIFETIME).value;
-      const lifetime = Math.max(1, Math.min(600, Math.trunc(toNum(rawLifetime, 1))));
+      // Projectile scripts read the original length. Simulation and trajectory
+      // generation bound their own work independently of this metadata.
+      const length = Math.max(1, Math.trunc(toNum(rawLifetime, 1)));
+      const lifetime = hType === 2 ? length : Math.min(600, length);
 
       const hx = getHbNum(HG_CONSTANTS.HG_HITBOX_X, 0);
       const hy = getHbNum(HG_CONSTANTS.HG_HITBOX_Y, 0);
@@ -1169,8 +1312,17 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     const customName =
       typeof customNameRaw === 'string' && customNameRaw.trim() ? customNameRaw.trim() : null;
 
-    const { category, displayName } = classifyMove(stem, bucket.atkConst, agCategory);
+    const { category, displayName } = classifyMove(stem, bucket.atkConst, agCategory, customName);
     const dynamicSnippets = extractDynamicSnippets(bucket.atkConst, dynamicScriptsMap);
+    const tags = detectMoveTags(
+      stem,
+      bucket.atkConst,
+      customName,
+      category,
+      windows,
+      hitboxes,
+      dynamicSnippets,
+    );
 
     if (totalFrames === 0 && !sprite && hitboxes.length === 0) continue;
 
@@ -1246,6 +1398,8 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       chargeWindow,
       chargeMaxLength,
       offLedge,
+      usesCustomGravity: toNum(av.get(AG_CONSTANTS.AG_USES_CUSTOM_GRAVITY)) > 0,
+      movementStats: stats,
       hasDynamicLogic: dynamicSnippets.length > 0,
       dynamicSnippets,
       rawSource: bucket.rawSource,
@@ -1254,6 +1408,7 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       maxUpReach,
       maxDamage,
       hasProjectile,
+      tags: tags.length ? tags : undefined,
       sprite,
       spriteOffset,
       spriteOffsetIsFallback,
@@ -1311,6 +1466,7 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     isDefault: boolean;
     triggerDesc: string;
     affectedAttacks: number;
+    trigger?: FormTriggerSpec;
     pass: typeof basePass;
   }> = [
     {
@@ -1334,6 +1490,7 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     if (seenFingerprints.has(fp)) continue;
     seenFingerprints.add(fp);
     rawForms.push({
+      trigger: trig,
       id: trig.key,
       label: trig.label,
       isDefault: false,
@@ -1665,18 +1822,274 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     return list;
   };
 
+  const linkDerivedMoves = (list: MoveData[]) => {
+    const attacks = list.filter((m) => m.kind === 'attack');
+    if (attacks.length < 2) return;
+
+    const byConst = new Map<string, MoveData>();
+    const byId = new Map<string, MoveData>();
+    for (const m of attacks) {
+      byId.set(m.id, m);
+      if (m.atkConst) byConst.set(m.atkConst.toUpperCase(), m);
+    }
+
+    const stripComments = (src: string) =>
+      src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+
+    const parseDefines = (src: string): Map<string, string> => {
+      const map = new Map<string, string>();
+      const re = /#define\s+([A-Za-z_][A-Za-z0-9_]*)\b/g;
+      const ms = [...src.matchAll(re)];
+      for (let i = 0; i < ms.length; i++) {
+        const name = ms[i][1];
+        const start = ms[i].index! + ms[i][0].length;
+        const end = i + 1 < ms.length ? ms[i + 1].index! : src.length;
+        map.set(name, src.slice(start, end));
+      }
+      return map;
+    };
+
+    const findTargets = (
+      code: string,
+      defines: Map<string, string>,
+      depth = 0,
+      seen = new Set<string>(),
+    ): Array<{ target: string; viaFn: string | null }> => {
+      const out: Array<{ target: string; viaFn: string | null }> = [];
+      for (const m of code.matchAll(/\bset_attack\s*\(\s*(AT_[A-Z0-9_]+)\s*\)/g)) {
+        out.push({ target: m[1].toUpperCase(), viaFn: null });
+      }
+      for (const m of code.matchAll(/\battack\s*=\s*(AT_[A-Z0-9_]+)\b/g)) {
+        out.push({ target: m[1].toUpperCase(), viaFn: null });
+      }
+      if (depth < 2) {
+        for (const [fnName, body] of defines.entries()) {
+          if (seen.has(fnName)) continue;
+          if (new RegExp(`\\b${fnName}\\s*\\(`).test(code)) {
+            seen.add(fnName);
+            for (const sub of findTargets(body, defines, depth + 1, seen)) {
+              out.push({ target: sub.target, viaFn: sub.viaFn ?? fnName });
+            }
+          }
+        }
+      }
+      return out;
+    };
+
+    // Detect moves with standalone multi-button / independent input triggers in set_attack / update
+    // (e.g. A+S Dragon Install `AT_EXTRA_1`), which must stay top-level and NOT be folded under another move.
+    const standaloneIds = new Set<string>();
+    const scanBalancedIfs = (
+      src: string,
+      onBlock: (cond: string, body: string) => void,
+    ) => {
+      const ifRe = /\bif\s*\(/g;
+      for (const m of src.matchAll(ifRe)) {
+        let p = m.index! + m[0].length;
+        let depth = 1;
+        while (p < src.length && depth > 0) {
+          if (src[p] === '(') depth++;
+          else if (src[p] === ')') depth--;
+          p++;
+        }
+        if (depth !== 0) continue;
+        const cond = src.slice(m.index! + m[0].length, p - 1);
+        let b = p;
+        while (b < src.length && /\s/.test(src[b])) b++;
+        if (src[b] !== '{') continue;
+        let bDepth = 1;
+        let bEnd = b + 1;
+        while (bEnd < src.length && bDepth > 0) {
+          if (src[bEnd] === '{') bDepth++;
+          else if (src[bEnd] === '}') bDepth--;
+          bEnd++;
+        }
+        onBlock(cond, src.slice(b + 1, bEnd - 1));
+      }
+    };
+
+    for (const rel of ['set_attack', 'update']) {
+      const raw = scripts[rel];
+      if (!raw) continue;
+      const src = stripComments(raw).split(/#define\s+/)[0];
+      const defines = parseDefines(stripComments(raw));
+      scanBalancedIfs(src, (cond, body) => {
+        // Standalone trigger: checks button input(s) and does NOT gate on a specific parent `attack == AT_...`
+        const hasInputTrigger = /\b(attack_pressed|special_pressed|taunt_pressed|strong_pressed|shield_pressed|parry_pressed)\b/.test(cond);
+        const hasParentGate = /\b(?:attack|my_hitboxID\.attack)\s*==\s*AT_[A-Z0-9_]+/.test(cond);
+        if (!hasInputTrigger || hasParentGate) return;
+        for (const { target } of findTargets(body, defines)) {
+          const mv = byConst.get(target);
+          if (mv) standaloneIds.add(mv.id);
+        }
+      });
+    }
+
+    const isDerivedCandidate = (m: MoveData): boolean => {
+      if (m.category === 'taunts') return false;
+      if (standaloneIds.has(m.id)) return false;
+      const c = m.atkConst.toUpperCase();
+      if (c === 'AT_PHONE' || c === 'AT_TAUNT') return false;
+      return (
+        /(_AIR|_GROUND|_2)$/.test(c) ||
+        /^AT_EXTRA_/.test(c) ||
+        /THROW$/.test(c) ||
+        m.category === 'extra'
+      );
+    };
+
+    type Reason = NonNullable<MoveData['derivedReason']>;
+    type Edge = { parentId: string; reason: Reason; priority: number };
+    const edgesByChild = new Map<string, Edge[]>();
+    const addEdge = (parent: MoveData, child: MoveData, reason: Reason, priority: number) => {
+      if (parent.id === child.id || !isDerivedCandidate(child)) return;
+      const arr = edgesByChild.get(child.id) ?? [];
+      arr.push({ parentId: parent.id, reason, priority });
+      edgesByChild.set(child.id, arr);
+    };
+
+    // 1. Naming suffix relations (highest confidence)
+    for (const m of attacks) {
+      if (!isDerivedCandidate(m)) continue;
+      const c = m.atkConst.toUpperCase();
+      if (c.endsWith('_AIR')) {
+        const base = byConst.get(c.slice(0, -4));
+        if (base) addEdge(base, m, 'air', 100);
+      } else if (c.endsWith('_GROUND')) {
+        const base = byConst.get(c.slice(0, -7));
+        if (base) addEdge(base, m, 'ground', 100);
+      } else if (c.endsWith('_2')) {
+        const base = byConst.get(c.slice(0, -2));
+        if (base) addEdge(base, m, 'followup', 95);
+      }
+    }
+
+    // 2. Script transition analysis (got_hit, hit_player, attack_update, set_attack)
+    const scriptSources: Array<{ rel: string; defaultReason: Reason; priority: number }> = [
+      { rel: 'got_hit', defaultReason: 'counter', priority: 90 },
+      { rel: 'hit_player', defaultReason: 'hit', priority: 85 },
+      { rel: 'attack_update', defaultReason: 'followup', priority: 80 },
+      { rel: 'set_attack', defaultReason: 'stance', priority: 75 },
+    ];
+
+    for (const { rel, defaultReason, priority } of scriptSources) {
+      const raw = scripts[rel];
+      if (!raw) continue;
+      const src = stripComments(raw);
+      const defines = parseDefines(src);
+      const mainBody = src.split(/#define\s+/)[0];
+
+      // switch (attack) { case AT_X: ... }
+      const caseRe = /\bcase\s+(AT_[A-Z0-9_]+)\s*:/g;
+      const caseMatches = [...mainBody.matchAll(caseRe)];
+      for (let i = 0; i < caseMatches.length; i++) {
+        const parent = byConst.get(caseMatches[i][1].toUpperCase());
+        if (!parent) continue;
+        const start = caseMatches[i].index! + caseMatches[i][0].length;
+        const end = i + 1 < caseMatches.length ? caseMatches[i + 1].index! : mainBody.length;
+        const chunk = mainBody.slice(start, end);
+        for (const { target, viaFn } of findTargets(chunk, defines)) {
+          const child = byConst.get(target);
+          if (!child) continue;
+          const reason: Reason =
+            viaFn && /counter|parry|guard/i.test(viaFn) ? 'counter' : defaultReason;
+          addEdge(parent, child, reason, priority);
+        }
+      }
+
+      // Balanced-paren if (attack == AT_X ...) { ... }
+      const ifRe = /\bif\s*\(/g;
+      for (const m of mainBody.matchAll(ifRe)) {
+        let p = m.index! + m[0].length;
+        let depth = 1;
+        while (p < mainBody.length && depth > 0) {
+          if (mainBody[p] === '(') depth++;
+          else if (mainBody[p] === ')') depth--;
+          p++;
+        }
+        if (depth !== 0) continue;
+        const cond = mainBody.slice(m.index! + m[0].length, p - 1);
+        const parents = [...cond.matchAll(/\b(?:attack|my_hitboxID\.attack)\s*==\s*(AT_[A-Z0-9_]+)/g)]
+          .map((x) => byConst.get(x[1].toUpperCase()))
+          .filter((x): x is MoveData => Boolean(x));
+        if (!parents.length) continue;
+
+        let b = p;
+        while (b < mainBody.length && /\s/.test(mainBody[b])) b++;
+        if (mainBody[b] !== '{') continue;
+        let bDepth = 1;
+        let bEnd = b + 1;
+        while (bEnd < mainBody.length && bDepth > 0) {
+          if (mainBody[bEnd] === '{') bDepth++;
+          else if (mainBody[bEnd] === '}') bDepth--;
+          bEnd++;
+        }
+        const body = mainBody.slice(b + 1, bEnd - 1);
+        const targets = findTargets(body, defines);
+        for (const parent of parents) {
+          for (const { target, viaFn } of targets) {
+            const child = byConst.get(target);
+            if (!child) continue;
+            const reason: Reason =
+              viaFn && /counter|parry|guard/i.test(viaFn)
+                ? 'counter'
+                : rel === 'set_attack' && /\bfree\b/.test(cond)
+                  ? 'air'
+                  : defaultReason;
+            addEdge(parent, child, reason, priority);
+          }
+        }
+      }
+    }
+
+    // Pick direct best parent for each candidate
+    const directParent = new Map<string, { parentId: string; reason: Reason }>();
+    const isCoreCat = (cat: MoveCategoryKey) =>
+      cat === 'normals' || cat === 'strongs' || cat === 'aerials' || cat === 'specials';
+    for (const [childId, edges] of edgesByChild.entries()) {
+      edges.sort((a, b) => {
+        const pa = byId.get(a.parentId);
+        const pb = byId.get(b.parentId);
+        const coreDiff = Number(pb ? isCoreCat(pb.category) : false) - Number(pa ? isCoreCat(pa.category) : false);
+        if (coreDiff !== 0) return coreDiff;
+        return b.priority - a.priority;
+      });
+      directParent.set(childId, { parentId: edges[0].parentId, reason: edges[0].reason });
+    }
+
+    // Flatten chains to root parent (e.g. NSpecial -> EXTRA_2 -> EXTRA_3 all under NSpecial)
+    for (const m of attacks) {
+      const dp = directParent.get(m.id);
+      if (!dp) continue;
+      let rootId = dp.parentId;
+      const visited = new Set<string>([m.id, rootId]);
+      while (directParent.has(rootId)) {
+        const nextId = directParent.get(rootId)!.parentId;
+        if (visited.has(nextId)) break;
+        visited.add(nextId);
+        rootId = nextId;
+      }
+      if (rootId !== m.id && byId.has(rootId)) {
+        m.parentMoveId = rootId;
+        m.derivedReason = dp.reason;
+      }
+    }
+  };
+
   const forms: CharacterForm[] = rawForms.map((rf) => {
     const combined = sortMoves([
       ...rf.pass.attackMoves,
       ...buildMovementMoves(rf.pass),
       ...buildUnboundSpriteMoves(rf.pass.offsets),
     ]);
+    linkDerivedMoves(combined);
     return {
+      trigger: rf.trigger,
       id: rf.id,
       label: rf.label,
       isDefault: rf.isDefault,
       triggerDesc: rf.triggerDesc,
-      affectedAttacks: rf.affectedAttacks,
+      affectedAttacks: rf.pass.attackMoves.length,
       stats: rf.pass.stats,
       moves: combined,
     };
@@ -1704,6 +2117,7 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     previewUrl,
     sprites,
     offsets: basePass.offsets,
+    scripts,
     moves,
     forms: forms.length > 1 ? forms : undefined,
     sourceKind: source.sourceKind,

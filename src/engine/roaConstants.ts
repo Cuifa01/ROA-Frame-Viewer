@@ -388,16 +388,15 @@ export const STANDARD_MOVES: Record<string, StandardMoveMeta> = {
   fspecial: { stem: 'fspecial', atkConst: 'AT_FSPECIAL', category: 'specials', order: 31, labelEn: 'FSpecial', labelZh: 'FSpecial 横特' },
   uspecial: { stem: 'uspecial', atkConst: 'AT_USPECIAL', category: 'specials', order: 32, labelEn: 'USpecial', labelZh: 'USpecial 上特' },
   dspecial: { stem: 'dspecial', atkConst: 'AT_DSPECIAL', category: 'specials', order: 33, labelEn: 'DSpecial', labelZh: 'DSpecial 下特' },
-  nspecial_2: { stem: 'nspecial_2', atkConst: 'AT_NSPECIAL_2', category: 'specials', order: 34, labelEn: 'NSpecial 2', labelZh: 'NSpecial 2' },
-  nspecial_air: { stem: 'nspecial_air', atkConst: 'AT_NSPECIAL_AIR', category: 'specials', order: 35, labelEn: 'NSpecial Air', labelZh: 'NSpecial Air' },
-  fspecial_2: { stem: 'fspecial_2', atkConst: 'AT_FSPECIAL_2', category: 'specials', order: 36, labelEn: 'FSpecial 2', labelZh: 'FSpecial 2' },
-  fspecial_air: { stem: 'fspecial_air', atkConst: 'AT_FSPECIAL_AIR', category: 'specials', order: 37, labelEn: 'FSpecial Air', labelZh: 'FSpecial Air' },
-  uspecial_ground: { stem: 'uspecial_ground', atkConst: 'AT_USPECIAL_GROUND', category: 'specials', order: 38, labelEn: 'USpecial Ground', labelZh: 'USpecial Ground' },
-  uspecial_2: { stem: 'uspecial_2', atkConst: 'AT_USPECIAL_2', category: 'specials', order: 39, labelEn: 'USpecial 2', labelZh: 'USpecial 2' },
-  dspecial_2: { stem: 'dspecial_2', atkConst: 'AT_DSPECIAL_2', category: 'specials', order: 40, labelEn: 'DSpecial 2', labelZh: 'DSpecial 2' },
-  dspecial_air: { stem: 'dspecial_air', atkConst: 'AT_DSPECIAL_AIR', category: 'specials', order: 41, labelEn: 'DSpecial Air', labelZh: 'DSpecial Air' },
-  taunt: { stem: 'taunt', atkConst: 'AT_TAUNT', category: 'specials', order: 45, labelEn: 'Taunt', labelZh: 'Taunt 嘲讽' },
-  taunt_2: { stem: 'taunt_2', atkConst: 'AT_TAUNT_2', category: 'specials', order: 46, labelEn: 'Taunt 2', labelZh: 'Taunt 2' },
+  nspecial_air: { stem: 'nspecial_air', atkConst: 'AT_NSPECIAL_AIR', category: 'specials', order: 34, labelEn: 'NSpecial Air', labelZh: 'NSpecial Air' },
+  fspecial_air: { stem: 'fspecial_air', atkConst: 'AT_FSPECIAL_AIR', category: 'specials', order: 35, labelEn: 'FSpecial Air', labelZh: 'FSpecial Air' },
+  uspecial_ground: { stem: 'uspecial_ground', atkConst: 'AT_USPECIAL_GROUND', category: 'specials', order: 36, labelEn: 'USpecial Ground', labelZh: 'USpecial Ground' },
+  dspecial_air: { stem: 'dspecial_air', atkConst: 'AT_DSPECIAL_AIR', category: 'specials', order: 37, labelEn: 'DSpecial Air', labelZh: 'DSpecial Air' },
+
+  nspecial_2: { stem: 'nspecial_2', atkConst: 'AT_NSPECIAL_2', category: 'extra', order: 45, labelEn: 'NSpecial 2', labelZh: 'NSpecial 2' },
+  fspecial_2: { stem: 'fspecial_2', atkConst: 'AT_FSPECIAL_2', category: 'extra', order: 46, labelEn: 'FSpecial 2', labelZh: 'FSpecial 2' },
+  uspecial_2: { stem: 'uspecial_2', atkConst: 'AT_USPECIAL_2', category: 'extra', order: 47, labelEn: 'USpecial 2', labelZh: 'USpecial 2' },
+  dspecial_2: { stem: 'dspecial_2', atkConst: 'AT_DSPECIAL_2', category: 'extra', order: 48, labelEn: 'DSpecial 2', labelZh: 'DSpecial 2' },
 
   fthrow: { stem: 'fthrow', atkConst: 'AT_FTHROW', category: 'extra', order: 50, labelEn: 'FThrow', labelZh: 'FThrow 前投' },
   uthrow: { stem: 'uthrow', atkConst: 'AT_UTHROW', category: 'extra', order: 51, labelEn: 'UThrow', labelZh: 'UThrow 上投' },
@@ -406,6 +405,9 @@ export const STANDARD_MOVES: Record<string, StandardMoveMeta> = {
   extra_1: { stem: 'extra_1', atkConst: 'AT_EXTRA_1', category: 'extra', order: 54, labelEn: 'Extra 1', labelZh: 'Extra 1' },
   extra_2: { stem: 'extra_2', atkConst: 'AT_EXTRA_2', category: 'extra', order: 55, labelEn: 'Extra 2', labelZh: 'Extra 2' },
   extra_3: { stem: 'extra_3', atkConst: 'AT_EXTRA_3', category: 'extra', order: 56, labelEn: 'Extra 3', labelZh: 'Extra 3' },
+
+  taunt: { stem: 'taunt', atkConst: 'AT_TAUNT', category: 'taunts', order: 60, labelEn: 'Taunt', labelZh: 'Taunt 嘲讽' },
+  taunt_2: { stem: 'taunt_2', atkConst: 'AT_TAUNT_2', category: 'taunts', order: 61, labelEn: 'Taunt 2', labelZh: 'Taunt 2' },
 };
 
 export const MOVEMENT_SPRITES: Array<{ key: string; labelEn: string; labelZh: string }> = [
@@ -438,8 +440,9 @@ export const CATEGORY_ORDER: Record<MoveCategoryKey, number> = {
   aerials: 3,
   specials: 4,
   extra: 5,
-  movement: 6,
-  sprites: 7,
+  taunts: 6,
+  movement: 7,
+  sprites: 8,
 };
 
 export const ANGLE_FLIPPER_LABELS: Record<number, { en: string; zh: string }> = {
@@ -460,9 +463,9 @@ export const WINDOW_TYPE_LABELS: Record<number, { en: string; zh: string }> = {
   0: { en: 'Normal', zh: '普通' },
   1: { en: 'Normal', zh: '普通' },
   7: { en: 'Pratfall end', zh: '进入自由落体' },
-  8: { en: 'End attack', zh: '结束招式' },
+  8: { en: 'Advance on ground', zh: '着地提前切换' },
   9: { en: 'Loop window', zh: '循环窗口' },
-  10: { en: 'Land on ground', zh: '落地切换' },
+  10: { en: 'Loop until landing', zh: '循环至落地' },
 };
 
 export const INVINCIBILITY_LABELS: Record<number, { en: string; zh: string }> = {

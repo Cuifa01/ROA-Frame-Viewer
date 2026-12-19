@@ -322,7 +322,6 @@ describe('Scale reference dummy dimensions & hitbox intersection', () => {
       simMove: false,
       flip: false,
       whiffMode: false,
-      showBranchWindows: false,
       useAirSprite: false,
       showDummy: true,
       dummyPreset: 'zetterburn',
@@ -421,8 +420,7 @@ describe('v1.2.0: Branch windows, Air sprite/hurtbox, and Dynamic hitbox preview
     expect(uspecial.totalFrames).toBe(48);
     expect(uspecial.branchWindowCount).toBe(2);
     expect(uspecial.totalFramesWithBranch).toBe(80);
-    expect(getEffectiveTotalFrames(uspecial, false, false)).toBe(48);
-    expect(getEffectiveTotalFrames(uspecial, false, true)).toBe(80);
+    expect(getEffectiveTotalFrames(uspecial, false)).toBe(48);
 
     // Branch flags and startFrames
     expect(uspecial.windows.length).toBe(5);
@@ -455,7 +453,6 @@ describe('v1.2.0: Branch windows, Air sprite/hurtbox, and Dynamic hitbox preview
       simMove: false,
       flip: false,
       whiffMode: false,
-      showBranchWindows: true,
       useAirSprite: true,
       showDummy: true,
       dummyPreset: 'zetterburn',
@@ -646,7 +643,7 @@ describe('v1.3.0: Generic Multi-Form / Stand switcher & Script Alt-Sprites', () 
     const mod = await parseRoAMod(src);
     const fs2 = mod.moves.find((m) => m.id === 'fspecial_2');
     expect(fs2).toBeDefined();
-    expect(fs2!.category).toBe('specials');
+    expect(fs2!.category).toBe('extra');
     expect(fs2!.totalFrames).toBe(45);
     expect(fs2!.hitboxes.length).toBe(2);
     expect(fs2!.hitboxes[0].dynamicOnly).toBe(false);

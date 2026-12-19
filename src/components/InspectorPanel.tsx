@@ -52,6 +52,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     return <aside className="inspector-panel empty" />;
   }
 
+  const sceneFrame=(source:number)=>{
+    const i=move.scene?.sourceFrames.indexOf(source)??-1;
+    return i<0?source:i;
+  };
   const curWin = getWindowAtFrame(move, frame, whiffMode);
   const activeHbSet = new Set(getActiveHitboxes(move, frame, whiffMode).map((h) => h.index));
 
@@ -61,14 +65,25 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     return t.hitboxTable.shapeCircle;
   };
 
-  const renderHitboxCard = (hb: HitboxData) => {
+  const cards=move.scene?.cards??move.hitboxes;
+  const renderHitboxCard = (base: HitboxData) => {
+    const spans:{start:number;end:number}[]=[];
+    move.scene?.melee.forEach((row,i)=>{
+      if(!row.some(h=>h.index===base.index)) return;
+      const last=spans.at(-1);
+      if(last && last.end===i-1) last.end=i;
+      else spans.push({start:i,end:i});
+    });
+    const shots=move.scene?.shots.filter(s=>s.hitbox.index===base.index)??[];
+    const current=shots.find(s=>s.points[frame-s.start])??shots[0];
+    const hb = current?.points[frame - current.start]?.hitbox ?? current?.hitbox ?? base;
     const isProj = hb.type === 2;
     const col = isProj ? PROJECTILE_COLOR : HITBOX_COLORS[(hb.index - 1) % HITBOX_COLORS.length];
     const isActiveNow = activeHbSet.has(hb.index);
     const isFocused = hoveredHitboxIndex === hb.index || selectedHitboxIndex === hb.index;
     const s = whiffMode ? hb.whiffStartFrame : hb.startFrame;
     const e = whiffMode ? hb.whiffEndFrame : hb.endFrame;
-    const frameRange =
+    const frameRange = spans.length ? spans.map(r=>`F${r.start+1}–${r.end+1}`).join(' / ') : current ? shots.map(s=>'F'+(s.start+1)).join(' / ')+' · '+current.points.length+'f' :
       hb.dynamicOnly || s === null || e === null ? t.hitboxTable.dynamic : `F${s + 1}–${e + 1} (${hb.lifetime}f)`;
     const flipperText = ANGLE_FLIPPER_LABELS[hb.angleFlipper]?.[locale] ?? String(hb.angleFlipper);
 
@@ -78,13 +93,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         className={`hb-card ${isActiveNow ? 'active-now' : ''} ${isFocused ? 'focused' : ''}`}
         style={{ borderLeftColor: col.stroke }}
         onClick={() => {
-          if (hb.dynamicOnly) {
+          if (spans.length) {
+            onSelectHitbox(hb.index);
+            onJumpToFrame((spans.find(r=>r.start>frame)??spans[0]).start);
+          } else if (current) {
+            onSelectHitbox(hb.index);
+            onJumpToFrame((shots.find(s=>s.start>frame)??shots[0]).start);
+          } else if (hb.dynamicOnly) {
             onSelectHitbox(selectedHitboxIndex === hb.index ? null : hb.index);
           } else {
             onSelectHitbox(hb.index);
             if (s !== null) {
               const targetWin = hb.window ? move.windows.find((w) => w.index === hb.window) : null;
-              onJumpToFrame(s, Boolean(targetWin?.isBranch));
+              onJumpToFrame(sceneFrame(s), Boolean(targetWin?.isBranch));
             }
           }
         }}
@@ -93,6 +114,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <div className="hb-card-title">
             <span className="hb-dot" style={{ backgroundColor: col.stroke }} />
             <strong>{hb.name}</strong>
+            {hb.sourcePlayer && <span className="chip cyan">{locale==='zh'?'附属':'Extra'} P{hb.sourcePlayer} #{hb.sourceIndex}</span>}
             {isProj && <span className="chip cyan">{t.hitboxTable.projectileTag}</span>}
             {hb.inheritedFrom !== null && (
               <span className="chip muted" title={`${t.hitboxTable.inheritedFrom} #${hb.inheritedFrom}`}>
@@ -101,7 +123,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             )}
           </div>
           <span className={`hb-frame-badge ${hb.dynamicOnly ? 'dyn' : ''}`}>
-            {hb.dynamicOnly
+            {hb.dynamicOnly && !current && !spans.length
               ? `${t.hitboxTable.dynamic} · ${selectedHitboxIndex === hb.index ? t.hitboxTable.dynPreviewActive : t.hitboxTable.dynPreviewHint}`
               : frameRange}
           </span>
@@ -329,11 +351,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             <div className="section-title">
               <span>{t.hitboxTable.title}</span>
-              <span className="section-count">{move.hitboxes.length}</span>
+              <span className="section-count">{cards.length}</span>
             </div>
 
-            {move.hitboxes.length > 0 ? (
-              <div className="hb-list">{move.hitboxes.map(renderHitboxCard)}</div>
+            {cards.length > 0 ? (
+              <div className="hb-list">{cards.map(renderHitboxCard)}</div>
             ) : (
               <div className="empty-hint">{t.hitboxTable.noHitboxes}</div>
             )}
@@ -383,7 +405,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     <tr
                       key={w.index}
                       className={`clickable-row ${isCurrent ? 'hl-win' : ''} ${w.isBranch ? 'branch-win-row' : ''}`}
-                      onClick={() => onJumpToFrame(s, Boolean(w.isBranch))}
+                      onClick={() => onJumpToFrame(sceneFrame(s), Boolean(w.isBranch))}
                     >
                       <td>
                         <strong>W{w.index}</strong>
