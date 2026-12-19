@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Code2, Crosshair, GitBranch, Search, Sparkles, Star } from 'lucide-react';
+import { ChevronDown, ChevronRight, Code2, Crosshair, Flame, GitBranch, Hand, RefreshCw, Search, Shield, Sparkles, Star } from 'lucide-react';
 import { MOVEMENT_SPRITES, STANDARD_MOVES } from '../engine/roaConstants';
 import type { MoveCategoryKey, MoveData, RoAMod } from '../engine/types';
 import { useI18n } from '../i18n';
@@ -20,6 +20,7 @@ const CAT_KEYS: MoveCategoryKey[] = [
   'aerials',
   'specials',
   'extra',
+  'taunts',
   'movement',
   'sprites',
 ];
@@ -38,12 +39,36 @@ export const MoveSidebar: React.FC<MoveSidebarProps> = ({
   const { locale, t } = useI18n();
   const [search, setSearch] = useState('');
   const [activeCat, setActiveCat] = useState<'all' | MoveCategoryKey>('all');
+  const [collapsedCats, setCollapsedCats] = useState<Partial<Record<MoveCategoryKey, boolean>>>({});
+
+  const toggleCategory = (cat: MoveCategoryKey) => {
+    setCollapsedCats((prev) => ({ ...prev, [cat]: !prev[cat] }));
+  };
+
+  const childrenByParent = useMemo(() => {
+    const map = new Map<string, MoveData[]>();
+    if (!mod) return map;
+    for (const mv of mod.moves) {
+      if (!mv.parentMoveId) continue;
+      const arr = map.get(mv.parentMoveId) ?? [];
+      arr.push(mv);
+      map.set(mv.parentMoveId, arr);
+    }
+    return map;
+  }, [mod]);
+
+  const activeRootMoveId = useMemo(() => {
+    if (!mod || !selectedMoveId) return selectedMoveId;
+    const cur = mod.moves.find((m) => m.id === selectedMoveId);
+    return cur?.parentMoveId ?? selectedMoveId;
+  }, [mod, selectedMoveId]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { all: 0 };
     for (const k of CAT_KEYS) counts[k] = 0;
     if (!mod) return counts;
     for (const mv of mod.moves) {
+      if (mv.parentMoveId) continue;
       counts.all++;
       counts[mv.category] = (counts[mv.category] ?? 0) + 1;
     }
@@ -55,21 +80,27 @@ export const MoveSidebar: React.FC<MoveSidebarProps> = ({
     const kw = search.trim().toLowerCase();
     const groups = new Map<MoveCategoryKey, MoveData[]>();
 
+    const matchesSearch = (mv: MoveData) => {
+      const std = STANDARD_MOVES[mv.nameKey];
+      const haystack = [
+        mv.id,
+        mv.displayName,
+        mv.atkConst,
+        mv.customName ?? '',
+        std?.labelZh ?? '',
+        std?.labelEn ?? '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(kw);
+    };
+
     for (const mv of mod.moves) {
+      if (mv.parentMoveId) continue;
       if (activeCat !== 'all' && mv.category !== activeCat) continue;
       if (kw) {
-        const std = STANDARD_MOVES[mv.nameKey];
-        const haystack = [
-          mv.id,
-          mv.displayName,
-          mv.atkConst,
-          mv.customName ?? '',
-          std?.labelZh ?? '',
-          std?.labelEn ?? '',
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(kw)) continue;
+        const kids = childrenByParent.get(mv.id) ?? [];
+        if (!matchesSearch(mv) && !kids.some(matchesSearch)) continue;
       }
       const list = groups.get(mv.category) ?? [];
       list.push(mv);
@@ -80,7 +111,7 @@ export const MoveSidebar: React.FC<MoveSidebarProps> = ({
       category: k,
       moves: groups.get(k)!,
     }));
-  }, [mod, search, activeCat]);
+  }, [mod, search, activeCat, childrenByParent]);
 
   const getLocalizedMoveName = (mv: MoveData): string => {
     const std = STANDARD_MOVES[mv.nameKey];
@@ -213,51 +244,92 @@ export const MoveSidebar: React.FC<MoveSidebarProps> = ({
       </div>
 
       <div className="move-list-scroll">
-        {groupedMoves.map(({ category, moves }) => (
-          <div key={category} className="move-group">
-            <div className="move-group-header">
-              <span>{t.categories[category]}</span>
-              <span className="group-count">{moves.length}</span>
+        {groupedMoves.map(({ category, moves }) => {
+          const isCollapsed = !search.trim() && activeCat === 'all' && Boolean(collapsedCats[category]);
+          const hasSelected = moves.some((mv) => mv.id === activeRootMoveId);
+          return (
+            <div key={category} className={`move-group ${isCollapsed ? 'collapsed' : ''}`}>
+              <button
+                type="button"
+                className={`move-group-header ${isCollapsed && hasSelected ? 'has-selected' : ''}`}
+                onClick={() => toggleCategory(category)}
+                aria-expanded={!isCollapsed}
+              >
+                <span className="move-group-title">
+                  {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                  <span>{t.categories[category]}</span>
+                </span>
+                <span className="group-count">{moves.length}</span>
+              </button>
+              {!isCollapsed && moves.map((mv) => {
+                const selected = mv.id === activeRootMoveId;
+                const derivedKids = childrenByParent.get(mv.id);
+                return (
+                  <button
+                    key={mv.id}
+                    className={`move-row ${selected ? 'selected' : ''}`}
+                    onClick={() => onSelectMove(mv.id)}
+                  >
+                    <div className="move-row-left">
+                      <span className="move-row-name">{getLocalizedMoveName(mv)}</span>
+                      {derivedKids && derivedKids.length > 0 && (
+                        <span
+                          className="move-row-derived-badge"
+                          title={derivedKids.map((k) => getLocalizedMoveName(k)).join(' / ')}
+                        >
+                          +{derivedKids.length}
+                        </span>
+                      )}
+                      <span className="move-row-icons">
+                        {mv.tags?.includes('counter') && (
+                          <span className="icon-dot emerald" title={t.moveTags.counter}>
+                            <Shield size={11} />
+                          </span>
+                        )}
+                        {mv.tags?.includes('grab') && (
+                          <span className="icon-dot rose" title={t.moveTags.grab}>
+                            <Hand size={11} />
+                          </span>
+                        )}
+                        {mv.tags?.includes('stance') && (
+                          <span className="icon-dot violet" title={t.moveTags.stance}>
+                            <RefreshCw size={11} />
+                          </span>
+                        )}
+                        {mv.tags?.includes('super') && (
+                          <span className="icon-dot orange" title={t.moveTags.super}>
+                            <Flame size={11} />
+                          </span>
+                        )}
+                        {mv.hasProjectile && (
+                          <span className="icon-dot cyan" title={t.hitboxTable.projectileTag}>
+                            <Sparkles size={11} />
+                          </span>
+                        )}
+                        {mv.hasDynamicLogic && (
+                          <span className="icon-dot amber" title={t.scriptsPanel.dynamicTitle}>
+                            <Code2 size={11} />
+                          </span>
+                        )}
+                        {mv.chargeWindow !== null && (
+                          <span className="icon-dot gold" title={t.windowTable.chargeTag}>
+                            <Crosshair size={11} />
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="move-row-right">
+                      {mv.startup !== null && (
+                        <span className="frame-chip startup">F{mv.startup}</span>
+                      )}
+                      <span className="frame-chip total">{mv.totalFrames}f</span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-            {moves.map((mv) => {
-              const selected = mv.id === selectedMoveId;
-              return (
-                <button
-                  key={mv.id}
-                  className={`move-row ${selected ? 'selected' : ''}`}
-                  onClick={() => onSelectMove(mv.id)}
-                >
-                  <div className="move-row-left">
-                    <span className="move-row-name">{getLocalizedMoveName(mv)}</span>
-                    <span className="move-row-icons">
-                      {mv.hasProjectile && (
-                        <span className="icon-dot cyan" title={t.hitboxTable.projectileTag}>
-                          <Sparkles size={11} />
-                        </span>
-                      )}
-                      {mv.hasDynamicLogic && (
-                        <span className="icon-dot amber" title={t.scriptsPanel.dynamicTitle}>
-                          <Code2 size={11} />
-                        </span>
-                      )}
-                      {mv.chargeWindow !== null && (
-                        <span className="icon-dot gold" title={t.windowTable.chargeTag}>
-                          <Crosshair size={11} />
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                  <div className="move-row-right">
-                    {mv.startup !== null && (
-                      <span className="frame-chip startup">F{mv.startup}</span>
-                    )}
-                    <span className="frame-chip total">{mv.totalFrames}f</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        ))}
+          );
+        })}
       </div>
     </aside>
   );

@@ -18,22 +18,29 @@ import {
   getActiveHitboxes,
   getEffectiveTotalFrames,
   getSpriteFrameIndex,
+  getPoseAtFrame,
   getWindowAtFrame,
 } from '../engine/frameMath';
 import {
   ANGLE_FLIPPER_LABELS,
   DUMMY_PRESETS,
+  STANDARD_MOVES,
   getDummyDimensions,
   type DummyPresetId,
 } from '../engine/roaConstants';
+import type { Button } from '../engine/followUp';
 import type { HitboxData, MoveData, RoAMod } from '../engine/types';
 import { useI18n } from '../i18n';
 import type { SpriteSurfaceCache } from '../render/paletteRenderer';
 import {
+  MIN_FLOOR_WIDTH,
   hitTestActiveHitbox,
+  hitTestFloorPlatform,
   hitTestReferenceDummy,
   renderStage,
   resolveActiveMoveVisuals,
+  resolveShowFloor,
+  resolveVisualFloorBounds,
   type StageRenderOptions,
 } from '../render/stageRenderer';
 
@@ -46,6 +53,7 @@ interface StageCanvasProps {
   onUpdateOpts: (patch: Partial<StageRenderOptions>) => void;
   onResetView: () => void;
   onSelectHitbox: (hbIndex: number | null) => void;
+  onSelectMove?: (moveId: string) => void;
   surfaceCache: SpriteSurfaceCache;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
 }
@@ -59,6 +67,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   onUpdateOpts,
   onResetView,
   onSelectHitbox,
+  onSelectMove,
   surfaceCache,
   canvasRef,
 }) => {
@@ -70,17 +79,23 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   );
   const [hoverDummy, setHoverDummy] = useState(false);
   const [draggingDummy, setDraggingDummy] = useState(false);
+  const [hoverFloor, setHoverFloor] = useState<'left' | 'right' | 'body' | null>(null);
+  const [draggingFloor, setDraggingFloor] = useState<'left' | 'right' | 'body' | null>(null);
   const [redrawNonce, setRedrawNonce] = useState(0);
 
   const dragRef = useRef<{
-    mode: 'none' | 'pan' | 'dummy';
+    mode: 'none' | 'pan' | 'dummy' | 'floor-left' | 'floor-right' | 'floor-body';
     startX: number;
     startY: number;
+    origLeft: number;
+    origRight: number;
     moved: boolean;
   }>({
     mode: 'none',
     startX: 0,
     startY: 0,
+    origLeft: 0,
+    origRight: 0,
     moved: false,
   });
 
@@ -121,7 +136,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
     const wrap = wrapRef.current;
-    if (wrap && renderOpts.showDummy) {
+    if (wrap) {
       const rect = wrap.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
@@ -129,14 +144,31 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const cy = rect.height / 2 + renderOpts.panY;
       const wx = (sx - cx) / renderOpts.zoom;
       const wy = (sy - cy) / renderOpts.zoom;
-      if (hitTestReferenceDummy(renderOpts, wx, wy)) {
+      if (renderOpts.showDummy && hitTestReferenceDummy(renderOpts, wx, wy)) {
         dragRef.current = {
           mode: 'dummy',
           startX: wx - renderOpts.dummyX,
           startY: wy - renderOpts.dummyY,
+          origLeft: 0,
+          origRight: 0,
           moved: false,
         };
         setDraggingDummy(true);
+        setHoverInfo(null);
+        return;
+      }
+      const floorHit = hitTestFloorPlatform(move, renderOpts, wx, wy);
+      if (floorHit) {
+        const bounds = resolveVisualFloorBounds(move, renderOpts);
+        dragRef.current = {
+          mode: floorHit === 'left' ? 'floor-left' : floorHit === 'right' ? 'floor-right' : 'floor-body',
+          startX: wx,
+          startY: wy,
+          origLeft: bounds.left,
+          origRight: bounds.right,
+          moved: false,
+        };
+        setDraggingFloor(floorHit);
         setHoverInfo(null);
         return;
       }
@@ -145,6 +177,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       mode: 'pan',
       startX: e.clientX - renderOpts.panX,
       startY: e.clientY - renderOpts.panY,
+      origLeft: 0,
+      origRight: 0,
       moved: false,
     };
   };
@@ -171,6 +205,39 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       return;
     }
 
+    if (
+      dragRef.current.mode === 'floor-left' ||
+      dragRef.current.mode === 'floor-right' ||
+      dragRef.current.mode === 'floor-body'
+    ) {
+      dragRef.current.moved = true;
+      let nextVLeft = dragRef.current.origLeft;
+      let nextVRight = dragRef.current.origRight;
+      if (dragRef.current.mode === 'floor-left') {
+        nextVLeft = Math.round(wx);
+        if (Math.abs(nextVLeft) <= 4) nextVLeft = 0;
+        nextVLeft = Math.min(nextVLeft, nextVRight - MIN_FLOOR_WIDTH);
+      } else if (dragRef.current.mode === 'floor-right') {
+        nextVRight = Math.round(wx);
+        if (Math.abs(nextVRight) <= 4) nextVRight = 0;
+        nextVRight = Math.max(nextVRight, nextVLeft + MIN_FLOOR_WIDTH);
+      } else {
+        const delta = Math.round(wx - dragRef.current.startX);
+        nextVLeft = dragRef.current.origLeft + delta;
+        nextVRight = dragRef.current.origRight + delta;
+        const mid = (nextVLeft + nextVRight) / 2;
+        if (Math.abs(mid) <= 4) {
+          nextVLeft -= Math.round(mid);
+          nextVRight -= Math.round(mid);
+        }
+      }
+      const nextSimLeft = renderOpts.flip ? -nextVRight : nextVLeft;
+      const nextSimRight = renderOpts.flip ? -nextVLeft : nextVRight;
+      onUpdateOpts({ floorLeft: nextSimLeft, floorRight: nextSimRight });
+      setHoverInfo(null);
+      return;
+    }
+
     if (dragRef.current.mode === 'pan') {
       dragRef.current.moved = true;
       onUpdateOpts({
@@ -186,6 +253,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     const overDummy = hitTestReferenceDummy(renderOpts, wx, wy);
     if (overDummy !== hoverDummy) setHoverDummy(overDummy);
+    const overFloor = overDummy ? null : hitTestFloorPlatform(move, renderOpts, wx, wy);
+    if (overFloor !== hoverFloor) setHoverFloor(overFloor);
 
     const hit = hitTestActiveHitbox(move, frame, renderOpts, wx, wy);
     if (hit) {
@@ -204,6 +273,22 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const handleMouseUp = () => {
     dragRef.current.mode = 'none';
     setDraggingDummy(false);
+    setDraggingFloor(null);
+  };
+
+  const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const cx = rect.width / 2 + renderOpts.panX;
+    const cy = rect.height / 2 + renderOpts.panY;
+    const wx = (sx - cx) / renderOpts.zoom;
+    const wy = (sy - cy) / renderOpts.zoom;
+    if (hitTestFloorPlatform(move, renderOpts, wx, wy)) {
+      onUpdateOpts({ floorLeft: undefined, floorRight: undefined });
+    }
   };
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -234,15 +319,99 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const curWin = getWindowAtFrame(move, frame, renderOpts.whiffMode);
   const sprIdx = getSpriteFrameIndex(move, frame, renderOpts.whiffMode);
   const activeHbs = getActiveHitboxes(move, frame, renderOpts.whiffMode);
-  const totalF = getEffectiveTotalFrames(move, renderOpts.whiffMode, renderOpts.showBranchWindows);
+  const totalF = getEffectiveTotalFrames(move, renderOpts.whiffMode);
+  const zh = locale === 'zh';
+  const buttonNames: Record<Button, string> = zh
+    ? { attack: '攻击', shield: '防御', special: '特殊', jump: '跳跃' }
+    : { attack: 'Attack', shield: 'Shield', special: 'Special', jump: 'Jump' };
+  const input = move?.scene?.input;
+  const autoLabel = input && move?.scene?.automatic
+    ? (input.kind === 'hold'
+      ? buttonNames[input.button] + ' ' + input.duration + 'f'
+      : input.kind === 'repeat' ? (zh ? '连按' : 'Repeat ') + buttonNames[input.button]
+      : buttonNames[input.button] + ' F' + (input.frame + 1))
+    : '';
   const altSprites = move?.altSprites ?? [];
   const onlyAirAlt = altSprites.length === 1 && altSprites[0].kind === 'air';
-  const activeVisuals = move ? resolveActiveMoveVisuals(move, renderOpts) : null;
+  const pose = move && getPoseAtFrame(move, frame);
+  const activeVisuals = pose ? resolveActiveMoveVisuals(pose, renderOpts) : null;
+  const restLabel = pose && pose !== move && move?.scene?.focus !== 'extra'
+    ? (zh ? (pose.nameKey === 'idle' ? '待机' : '空中') : pose.displayName)
+    : null;
   const activeAltId = renderOpts.activeAltSpriteId ?? (renderOpts.useAirSprite && move?.airSprite ? 'air' : '');
+  const floorActive = resolveShowFloor(move, renderOpts);
 
   return (
     <div className="stage-shell">
       <div className="stage-toolbar">
+        {move && <div className="toolbar-group">
+          {move.kind === 'attack' && (
+            <button className={`toggle-chip ${!renderOpts.staticOnly ? 'on' : ''}`}
+              title={zh ? '开启后自动运行招式脚本、弹道与追击；关闭可查看原始静态帧数据。' : 'Run move scripts, projectiles, and automatic follow-ups. Turn off for raw static frame data.'}
+              onClick={() => onUpdateOpts({ staticOnly: !renderOpts.staticOnly })}>
+              {zh ? '脚本模拟' : 'Simulate'}
+            </button>
+          )}
+          <button type="button" role="switch" aria-checked={floorActive}
+            aria-label={zh ? '地面' : 'Floor'}
+            title={zh ? '开关有色地面台面（地面开 = 地面起手有地板，地面关 = 空中起手无地板）。可在画布上拖拽台面左右边缘或本体调整区域，双击台面复位。' : 'Toggle colored floor platform (on = grounded start with floor; off = airborne start without floor). Drag edges or body on canvas to adjust, double-click to reset.'}
+            className={`toggle-chip emerald floor-switch ${floorActive ? 'on' : ''}`}
+            onClick={() => onUpdateOpts({ floor: !floorActive })}>
+            <span className="floor-track" aria-hidden="true" />
+            {zh ? (floorActive ? '地面开' : '地面关') : (floorActive ? 'Floor on' : 'Floor off')}
+          </button>
+          {move.kind === 'attack' && !renderOpts.staticOnly && <>
+            {move.chargeWindow !== null && (() => {
+              const chargeVal = renderOpts.strongCharge ?? 0;
+              return (
+                <div className={`strong-charge-bar ${chargeVal > 0 ? 'active' : ''}`}
+                  title={zh ? '重击蓄力帧数（原版满蓄 60f，最高支持 120f 以兼容多段溢出蓄力角色）。' : 'Strong attack charge frames (vanilla max 60f; up to 120f for multi-stage charge characters).'}>
+                  <span className="strong-charge-label">{zh ? '重击蓄力' : 'Charge'}</span>
+                  <div className="strong-charge-presets">
+                    {[0, 15, 30, 60, 90].map(n => (
+                      <button
+                        key={n}
+                        type="button"
+                        className={`strong-charge-btn ${chargeVal === n ? 'on' : ''}`}
+                        onClick={() => onUpdateOpts({ strongCharge: n })}
+                      >
+                        {n === 0 ? (zh ? '点按' : 'Tap') : `${n}f`}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="range"
+                    className="strong-charge-slider"
+                    aria-label={zh ? '重击蓄力帧数' : 'Strong charge frames'}
+                    min={0}
+                    max={120}
+                    step={1}
+                    value={chargeVal}
+                    onChange={e => onUpdateOpts({ strongCharge: Number(e.target.value) })}
+                  />
+                  <span className="strong-charge-val">{chargeVal}f</span>
+                </div>
+              );
+            })()}
+            {move.chargeWindow === null && move.scene?.canHold && (
+              <select className="toggle-chip" aria-label={zh ? '蓄力时长' : 'Hold duration'}
+                title={zh ? '调整长按/蓄力帧数以预览不同档位。' : 'Adjust hold/charge duration to preview different charge levels.'}
+                value={renderOpts.hold !== undefined ? String(renderOpts.hold) : (move.scene.automatic && input?.kind === 'hold' ? String(input.duration) : '0')}
+                onChange={e => onUpdateOpts({ hold: Number(e.target.value) })}>
+                {[0, 15, 45, 90, 180].map(n => <option key={n} value={String(n)}>
+                  {n ? (zh ? '蓄力 ' : 'Hold ') + n + 'f' : (zh ? '点按' : 'Tap')}
+                </option>)}
+              </select>
+            )}
+            {move.scene?.hasExtras && <select className="toggle-chip" aria-label={zh ? '显示实体' : 'Entities'}
+              value={move.scene.focus ?? ''}
+              onChange={e => onUpdateOpts({ focus: e.target.value === 'main' ? 'main' : e.target.value === 'extra' ? 'extra' : undefined, selectedHitboxIndex: null, hoveredHitboxIndex: null })}>
+              <option value="">{zh ? '同屏' : 'Together'}</option>
+              <option value="main">{zh ? '仅本体' : 'Main only'}</option>
+              <option value="extra">{zh ? '仅附属实体' : 'Extras only'}</option>
+            </select>}
+          </>}
+        </div>}
         <div className="toolbar-group">
           <button
             className={`toggle-chip ${renderOpts.showSprite ? 'on' : ''}`}
@@ -464,17 +633,79 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         </div>
       )}
 
+      {mod && move && onSelectMove && (() => {
+        const rootMove = move.parentMoveId
+          ? (mod.moves.find((m) => m.id === move.parentMoveId) ?? move)
+          : move;
+        const children = mod.moves.filter((m) => m.parentMoveId === rootMove.id);
+        if (children.length === 0) return null;
+        const family = [rootMove, ...children];
+        const reasonLabel = (r: MoveData['derivedReason'], isRoot: boolean): string => {
+          if (isRoot) return zh ? '本体' : 'Base';
+          switch (r) {
+            case 'air': return zh ? '空中' : 'Air';
+            case 'ground': return zh ? '地面' : 'Ground';
+            case 'counter': return zh ? '受击/反击' : 'Counter';
+            case 'hit': return zh ? '命中派生' : 'On Hit';
+            case 'stance': return zh ? '形态/替换' : 'Variant';
+            case 'followup': return zh ? '派生' : 'Follow-up';
+            default: return zh ? '变体' : 'Alt';
+          }
+        };
+        const shortName = (m: MoveData): string => {
+          const std = STANDARD_MOVES[m.nameKey];
+          if (m.customName) return m.customName;
+          if (std) return zh ? std.labelZh : std.labelEn;
+          return m.displayName;
+        };
+        return (
+          <div className="derived-tabs-bar" role="tablist" aria-label={zh ? '招式派生切换' : 'Derived Variants'}>
+            <span className="derived-tabs-label">{zh ? '派生 / 形态' : 'Variants'}</span>
+            {family.map((m) => {
+              const isRoot = m.id === rootMove.id;
+              const isActive = m.id === move.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`derived-tab ${isActive ? 'active' : ''}`}
+                  onClick={() => onSelectMove(m.id)}
+                  title={`${m.displayName} (${m.atkConst})`}
+                >
+                  <span className="derived-tab-tag">{reasonLabel(m.derivedReason, isRoot)}</span>
+                  <span>{shortName(m)}</span>
+                  <span className="derived-tab-frames">{m.totalFrames}f</span>
+                </button>
+              );
+            })}
+          </div>
+        );
+      })()}
+
       <div className="canvas-viewport" ref={wrapRef}>
         <canvas
           ref={canvasRef}
-          className={`stage-canvas ${draggingDummy ? 'grabbing-dummy' : hoverDummy ? 'grab-dummy' : ''}`}
+          className={`stage-canvas ${
+            draggingDummy || draggingFloor === 'body'
+              ? 'grabbing-dummy'
+              : draggingFloor === 'left' || draggingFloor === 'right' || hoverFloor === 'left' || hoverFloor === 'right'
+                ? 'resize-floor'
+                : hoverDummy || hoverFloor === 'body'
+                  ? 'grab-dummy'
+                  : ''
+          }`}
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
+          onDoubleClick={handleDoubleClick}
           onMouseLeave={() => {
             dragRef.current.mode = 'none';
             setDraggingDummy(false);
             setHoverDummy(false);
+            setDraggingFloor(null);
+            setHoverFloor(null);
             setHoverInfo(null);
             if (renderOpts.hoveredHitboxIndex !== null) {
               onUpdateOpts({ hoveredHitboxIndex: null });
@@ -486,6 +717,29 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
         {mod && move ? (
           <div className="hud-card">
+            {move.scene && <div className="hud-row">
+              <span>{locale==='zh'?'模拟预览':'Preview'} · {move.scene.action}f
+                {move.scene.duration>move.scene.action && ' + '+(move.scene.duration-move.scene.action)+'f'}
+                {move.scene.limited && (locale==='zh'?' · 已限长':' · limited')}</span>
+              {move.scene.focus==='extra' && !move.scene.layers[frame]?.length && !activeHbs.length &&
+                <span>{locale==='zh'?'当前帧无附属实体':'No extras on this frame'}</span>}
+              {renderOpts.simMove && move.scene.focus!=='extra' && (() => {
+                const end = move.scene.positions.at(-1);
+                return end && <span>ΔX {end.dx.toFixed(1)} · ΔY {end.dy.toFixed(1)} ·
+                  {locale==='zh'?' 直线 ':' Net '}{Math.hypot(end.dx,end.dy).toFixed(1)} ·
+                  {locale==='zh'?' 路径 ':' Path '}{move.scene.distance.toFixed(1)} px</span>;
+              })()}
+            </div>}
+            {move.scene && move.scene.partnerAttacks.length>0 && (
+              <div className="hud-row partner-events">
+                {autoLabel && <span>{zh ? '自动：' : 'Auto: '}{autoLabel}</span>}
+                {move.scene.partnerAttacks.slice(0,3).map((event,i) => (
+                  <span key={i} className={frame >= event.frame ? 'started' : undefined}>
+                    P{event.player} · {event.move} · F{event.frame+1}
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="hud-title">
               <strong>{mod.name}</strong>
               {activeFormLabel && <span className="hud-form-pill">{activeFormLabel}</span>}
@@ -498,7 +752,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
                 {t.hud.frame}: <b>{frame + 1}/{Math.max(1, totalF)}</b>
               </span>
               <span>
-                {t.hud.window}: <b>{curWin ? `W${curWin.index}` : '-'}</b>
+                {t.hud.window}: <b>{curWin ? `W${curWin.index}` : restLabel ?? '-'}</b>
               </span>
               {curWin?.isBranch && (
                 <span className="hud-branch-pill">{t.timeline.branchPhase}</span>
@@ -513,6 +767,41 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               <span>
                 {t.hud.spriteFrame}: <b>#{sprIdx}</b>
               </span>
+              {(move.scene?.strongCharge?.[frame] ?? 0) > 0 && (
+                <span className="hud-charge-pill">
+                  {zh ? '蓄力' : 'Charge'} {move.scene!.strongCharge![frame]}f
+                </span>
+              )}
+              {(() => {
+                const armor =
+                  move.scene?.armorState?.[frame] ??
+                  (curWin?.invincibility === 3 ? 2 : curWin?.invincibility === 4 ? 1 : 0);
+                if (armor === 2) {
+                  return <span className="hud-armor-pill super">{zh ? '霸体' : 'Super Armor'}</span>;
+                }
+                if (armor === 1) {
+                  const sv = move.scene?.softArmorValue?.[frame] ?? 0;
+                  return (
+                    <span className="hud-armor-pill soft">
+                      {zh ? '软霸体' : 'Soft Armor'}
+                      {sv > 0 ? ` (${sv})` : ''}
+                    </span>
+                  );
+                }
+                return null;
+              })()}
+              {(() => {
+                const invul =
+                  move.scene?.invincibilityState?.[frame] ??
+                  (curWin?.invincibility === 1 ? 1 : curWin?.invincibility === 2 ? 2 : 0);
+                if (invul === 1) {
+                  return <span className="hud-invul-pill full">{zh ? '无敌' : 'Invincible'}</span>;
+                }
+                if (invul === 2) {
+                  return <span className="hud-invul-pill proj">{zh ? '飞行道具无敌' : 'Proj. Invul'}</span>;
+                }
+                return null;
+              })()}
               {renderOpts.whiffMode && <span className="hud-whiff-pill">{t.timeline.whiffMode}</span>}
             </div>
             <div className={`hud-hb ${activeHbs.length > 0 ? 'hot' : ''}`}>

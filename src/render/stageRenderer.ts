@@ -2,14 +2,20 @@ import {
   computeProjectileFullPath,
   getActiveMeleeHitboxes,
   getActiveProjectiles,
+  getPoseAtFrame,
   getSimulatedOffset,
   getSpriteFrameIndex,
+  getWindowAtFrame,
 } from '../engine/frameMath';
 import {
   getDummyDimensions,
   type DummyPose,
   type DummyPresetId,
 } from '../engine/roaConstants';
+import { DEFAULT_FLOOR_LEFT, DEFAULT_FLOOR_RIGHT } from '../engine/simulation';
+
+export const FLOOR_THICKNESS = 36;
+export const MIN_FLOOR_WIDTH = 40;
 import type { HitboxData, MoveData, RoAMod, SpriteAsset } from '../engine/types';
 import type { SpriteSurface, SpriteSurfaceCache } from './paletteRenderer';
 
@@ -39,9 +45,15 @@ export interface StageRenderOptions {
   showProjectile: boolean;
   showGrid: boolean;
   simMove: boolean;
+  staticOnly?: boolean;
+  floor?: boolean;
+  floorLeft?: number;
+  floorRight?: number;
+  focus?: 'main'|'extra';
+  hold?: number;
+  strongCharge?: number;
   flip: boolean;
   whiffMode: boolean;
-  showBranchWindows: boolean;
   useAirSprite: boolean;
   activeAltSpriteId?: string | null;
   showDummy: boolean;
@@ -73,6 +85,20 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
+let flashScratchCanvas: HTMLCanvasElement | null = null;
+let flashScratchCtx: CanvasRenderingContext2D | null = null;
+let rimScratchCanvas: HTMLCanvasElement | null = null;
+let rimScratchCtx: CanvasRenderingContext2D | null = null;
+
+interface SpriteOverlayOpts {
+  strongFlash?: boolean;
+  /** 0 = none, 1 = soft armor, 2 = super armor */
+  armor?: number;
+  /** 0 = none, 1 = full invincible, 2 = projectile invincible */
+  invincibility?: number;
+  frame?: number;
+}
+
 function drawSpriteFrame(
   ctx: CanvasRenderingContext2D,
   surface: SpriteSurface,
@@ -80,6 +106,7 @@ function drawSpriteFrame(
   frameIdx: number,
   offset: [number, number],
   scale: number,
+  overlay: SpriteOverlayOpts = {},
 ): void {
   const fi = Math.max(0, Math.min(sprite.frames - 1, frameIdx));
   const fw = surface.frameW;
@@ -87,17 +114,140 @@ function drawSpriteFrame(
   const cols = Math.max(1, surface.cols);
   const sx = (fi % cols) * fw;
   const sy = Math.floor(fi / cols) * fh;
-  ctx.drawImage(
-    surface.canvas,
-    sx,
-    sy,
-    fw,
-    fh,
-    -offset[0] * scale,
-    -offset[1] * scale,
-    fw * scale,
-    fh * scale,
-  );
+  const strongFlash = Boolean(overlay.strongFlash);
+  const armor = overlay.armor ?? 0;
+  const invincibility = overlay.invincibility ?? 0;
+  const simFrame = overlay.frame ?? 0;
+
+  if ((!strongFlash && armor === 0 && invincibility === 0) || typeof document === 'undefined') {
+    ctx.drawImage(
+      surface.canvas,
+      sx,
+      sy,
+      fw,
+      fh,
+      -offset[0] * scale,
+      -offset[1] * scale,
+      fw * scale,
+      fh * scale,
+    );
+    return;
+  }
+  if (!flashScratchCanvas) {
+    flashScratchCanvas = document.createElement('canvas');
+    flashScratchCtx = flashScratchCanvas.getContext('2d');
+  }
+  if (!flashScratchCtx || fw <= 0 || fh <= 0) {
+    ctx.drawImage(surface.canvas, sx, sy, fw, fh, -offset[0] * scale, -offset[1] * scale, fw * scale, fh * scale);
+    return;
+  }
+  if (flashScratchCanvas.width !== fw || flashScratchCanvas.height !== fh) {
+    flashScratchCanvas.width = fw;
+    flashScratchCanvas.height = fh;
+  }
+  flashScratchCtx.save();
+  flashScratchCtx.globalCompositeOperation = 'source-over';
+  flashScratchCtx.clearRect(0, 0, fw, fh);
+  flashScratchCtx.imageSmoothingEnabled = false;
+  flashScratchCtx.drawImage(surface.canvas, sx, sy, fw, fh, 0, 0, fw, fh);
+
+  flashScratchCtx.globalCompositeOperation = 'source-atop';
+  if (armor > 0) {
+    // ROA Super Armor / Soft Armor: translucent pale icy-white membrane film across sprite pixels
+    const isSuper = armor >= 2;
+    const pulse = 0.5 + 0.5 * Math.sin(simFrame * 0.28);
+    const grad = flashScratchCtx.createLinearGradient(0, 0, fw, fh);
+    if (isSuper) {
+      const aEdge = 0.34 + pulse * 0.08;
+      const aMid = 0.54 + pulse * 0.10;
+      grad.addColorStop(0, `rgba(220, 242, 255, ${aEdge.toFixed(3)})`);
+      grad.addColorStop(0.45, `rgba(255, 255, 255, ${aMid.toFixed(3)})`);
+      grad.addColorStop(1, `rgba(196, 232, 255, ${aEdge.toFixed(3)})`);
+    } else {
+      const aEdge = 0.22 + pulse * 0.06;
+      const aMid = 0.36 + pulse * 0.08;
+      grad.addColorStop(0, `rgba(205, 232, 255, ${aEdge.toFixed(3)})`);
+      grad.addColorStop(0.5, `rgba(242, 249, 255, ${aMid.toFixed(3)})`);
+      grad.addColorStop(1, `rgba(186, 220, 250, ${aEdge.toFixed(3)})`);
+    }
+    flashScratchCtx.fillStyle = grad;
+    flashScratchCtx.fillRect(0, 0, fw, fh);
+  }
+  if (invincibility > 0) {
+    const pulse = 0.5 + 0.5 * Math.sin(simFrame * 0.65);
+    if (invincibility === 1) {
+      // ROA full invincibility: bright white translucent shimmer over sprite pixels
+      flashScratchCtx.fillStyle = `rgba(255, 255, 255, ${(0.40 + pulse * 0.22).toFixed(3)})`;
+    } else {
+      // Projectile invincibility: cool sky-cyan tint
+      flashScratchCtx.fillStyle = `rgba(125, 211, 252, ${(0.32 + pulse * 0.14).toFixed(3)})`;
+    }
+    flashScratchCtx.fillRect(0, 0, fw, fh);
+  }
+  if (strongFlash) {
+    // ROA strong_flashing overlay: crisp golden-yellow tint clipped strictly to sprite pixels
+    flashScratchCtx.fillStyle = 'rgba(255, 234, 52, 0.72)';
+    flashScratchCtx.fillRect(0, 0, fw, fh);
+  }
+  flashScratchCtx.restore();
+
+  const dx = -offset[0] * scale;
+  const dy = -offset[1] * scale;
+  const dw = fw * scale;
+  const dh = fh * scale;
+
+  // Draw a crisp 1px translucent pale-white membrane rim hugging the sprite silhouette when armored
+  if (armor > 0) {
+    if (!rimScratchCanvas) {
+      rimScratchCanvas = document.createElement('canvas');
+      rimScratchCtx = rimScratchCanvas.getContext('2d');
+    }
+    if (rimScratchCtx) {
+      if (rimScratchCanvas.width !== fw || rimScratchCanvas.height !== fh) {
+        rimScratchCanvas.width = fw;
+        rimScratchCanvas.height = fh;
+      }
+      rimScratchCtx.save();
+      rimScratchCtx.globalCompositeOperation = 'source-over';
+      rimScratchCtx.clearRect(0, 0, fw, fh);
+      rimScratchCtx.imageSmoothingEnabled = false;
+      rimScratchCtx.drawImage(surface.canvas, sx, sy, fw, fh, 0, 0, fw, fh);
+      rimScratchCtx.globalCompositeOperation = 'source-in';
+      rimScratchCtx.fillStyle = armor >= 2 ? 'rgba(232, 247, 255, 0.78)' : 'rgba(208, 234, 255, 0.55)';
+      rimScratchCtx.fillRect(0, 0, fw, fh);
+      rimScratchCtx.restore();
+
+      const rim = Math.max(1, scale * 0.75);
+      ctx.save();
+      ctx.globalAlpha = armor >= 2 ? 0.72 : 0.48;
+      ctx.drawImage(rimScratchCanvas, 0, 0, fw, fh, dx - rim, dy, dw, dh);
+      ctx.drawImage(rimScratchCanvas, 0, 0, fw, fh, dx + rim, dy, dw, dh);
+      ctx.drawImage(rimScratchCanvas, 0, 0, fw, fh, dx, dy - rim, dw, dh);
+      ctx.drawImage(rimScratchCanvas, 0, 0, fw, fh, dx, dy + rim, dw, dh);
+      ctx.restore();
+    }
+  }
+
+  ctx.save();
+  if (invincibility === 1) {
+    const pulse = 0.5 + 0.5 * Math.sin(simFrame * 0.65);
+    ctx.globalAlpha = 0.70 + pulse * 0.16;
+  }
+  if (strongFlash) {
+    ctx.shadowColor = 'rgba(255, 224, 48, 0.65)';
+    ctx.shadowBlur = 10;
+  } else if (invincibility === 1) {
+    ctx.shadowColor = 'rgba(255, 255, 255, 0.78)';
+    ctx.shadowBlur = 9;
+  } else if (invincibility === 2) {
+    ctx.shadowColor = 'rgba(56, 189, 248, 0.65)';
+    ctx.shadowBlur = 6;
+  } else if (armor > 0) {
+    ctx.shadowColor = armor >= 2 ? 'rgba(220, 244, 255, 0.75)' : 'rgba(190, 225, 255, 0.5)';
+    ctx.shadowBlur = armor >= 2 ? 7 : 4;
+  }
+  ctx.drawImage(flashScratchCanvas, 0, 0, fw, fh, dx, dy, dw, dh);
+  ctx.restore();
 }
 
 function drawHitboxShape(
@@ -188,18 +338,26 @@ function hitboxIntersectsRect(
 function getPreviewDynamicHitbox(
   move: MoveData,
   opts: StageRenderOptions,
+  frame: number,
 ): HitboxData | null {
+  const preview = (h: HitboxData) => {
+    if(move.scene?.cards?.some(c=>c.index===h.index && c.sourcePlayer) ||
+      move.scene?.melee.some(row=>row.some(c=>c.index===h.index))) return null;
+    if (!h.projectile) return h;
+    const path=computeProjectileFullPath(h,480);
+    return {...h,...path[frame%path.length]};
+  };
   if (opts.hoveredHitboxIndex !== null) {
     const hovered = move.hitboxes.find(
       (h) => h.index === opts.hoveredHitboxIndex && h.dynamicOnly,
     );
-    if (hovered) return hovered;
+    if (hovered && !move.scene?.shots.some(s=>s.hitbox.index===hovered.index)) return preview(hovered);
   }
   if (opts.selectedHitboxIndex !== null) {
     const selected = move.hitboxes.find(
       (h) => h.index === opts.selectedHitboxIndex && h.dynamicOnly,
     );
-    if (selected) return selected;
+    if (selected && !move.scene?.shots.some(s=>s.hitbox.index===selected.index)) return preview(selected);
   }
   return null;
 }
@@ -218,7 +376,7 @@ export function getHitboxesHittingDummy(
   const bottom = opts.dummyY;
 
   const flip = opts.flip ? -1 : 1;
-  const sim = getSimulatedOffset(move, frame, opts.simMove, opts.whiffMode);
+  const sim = getSimulatedOffset(move, frame, opts.simMove, opts.whiffMode, opts);
   const hits: number[] = [];
 
   if (opts.showHitbox) {
@@ -242,7 +400,7 @@ export function getHitboxesHittingDummy(
         }
       }
     }
-    const dynHb = getPreviewDynamicHitbox(move, opts);
+    const dynHb = getPreviewDynamicHitbox(move, opts, frame);
     if (dynHb && dynHb.w > 0 && dynHb.h > 0) {
       const hx = (sim.dx + dynHb.x) * flip;
       const hy = sim.dy + dynHb.y;
@@ -422,10 +580,167 @@ export function hitTestReferenceDummy(
   );
 }
 
+export function resolveShowFloor(
+  move: MoveData | null,
+  opts: Pick<StageRenderOptions, 'floor'>,
+): boolean {
+  if (move?.scene) return !!move.scene.floor;
+  return opts.floor ?? true;
+}
+
+export function resolveVisualFloorBounds(
+  move: MoveData | null,
+  opts: Pick<StageRenderOptions, 'floorLeft' | 'floorRight' | 'flip'>,
+): { left: number; right: number; simLeft: number; simRight: number } {
+  const rawL = move?.scene?.floorLeft ?? opts.floorLeft ?? DEFAULT_FLOOR_LEFT;
+  const rawR = move?.scene?.floorRight ?? opts.floorRight ?? DEFAULT_FLOOR_RIGHT;
+  const simLeft = Math.min(rawL, rawR);
+  const simRight = Math.max(rawL, rawR);
+  return opts.flip
+    ? { left: -simRight, right: -simLeft, simLeft, simRight }
+    : { left: simLeft, right: simRight, simLeft, simRight };
+}
+
+export function hitTestFloorPlatform(
+  move: MoveData | null,
+  opts: Pick<StageRenderOptions, 'floor' | 'floorLeft' | 'floorRight' | 'flip' | 'zoom'>,
+  worldX: number,
+  worldY: number,
+): 'left' | 'right' | 'body' | null {
+  if (!resolveShowFloor(move, opts)) return null;
+  const { left, right } = resolveVisualFloorBounds(move, opts);
+  const z = Math.max(0.75, opts.zoom);
+  const edgePadX = 8 / z;
+  const padY = 5 / z;
+  if (worldY < -padY || worldY > FLOOR_THICKNESS + padY) return null;
+  if (Math.abs(worldX - left) <= edgePadX) return 'left';
+  if (Math.abs(worldX - right) <= edgePadX) return 'right';
+  if (worldX > left && worldX < right && worldY >= 0 && worldY <= FLOOR_THICKNESS) return 'body';
+  return null;
+}
+
+function drawStageFloor(
+  ctx: CanvasRenderingContext2D,
+  originX: number,
+  originY: number,
+  z: number,
+  left: number,
+  right: number,
+  simLeft: number,
+  simRight: number,
+): void {
+  const w = right - left;
+  if (w <= 0) return;
+  const h = FLOOR_THICKNESS;
+
+  ctx.save();
+  ctx.translate(originX, originY);
+  ctx.scale(z, z);
+
+  // Colored solid platform body with subtle rounded bottom corners
+  const r = Math.min(4 / z, w / 4, h / 4);
+  const tracePlatformPath = () => {
+    ctx.beginPath();
+    ctx.moveTo(left, 0);
+    ctx.lineTo(right, 0);
+    ctx.lineTo(right, h - r);
+    ctx.arcTo(right, h, right - r, h, r);
+    ctx.lineTo(left + r, h);
+    ctx.arcTo(left, h, left, h - r, r);
+    ctx.closePath();
+  };
+
+  tracePlatformPath();
+  const fillGrad = ctx.createLinearGradient(0, 0, 0, h);
+  fillGrad.addColorStop(0, 'rgba(16, 185, 129, 0.13)');
+  fillGrad.addColorStop(0.32, 'rgba(16, 185, 129, 0.06)');
+  fillGrad.addColorStop(1, 'rgba(15, 23, 42, 0.22)');
+  ctx.fillStyle = fillGrad;
+  ctx.fill();
+
+  // Diagonal terrain hatching clipped strictly inside the platform block
+  ctx.save();
+  tracePlatformPath();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.09)';
+  ctx.lineWidth = 1 / z;
+  const hatchStep = 12;
+  ctx.beginPath();
+  for (let x = left - h; x <= right; x += hatchStep) {
+    ctx.moveTo(x, h);
+    ctx.lineTo(x + h, 0);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // Bottom & side borders (re-trace platform outline because restore() does not restore path)
+  tracePlatformPath();
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.36)';
+  ctx.lineWidth = 1.4 / z;
+  ctx.stroke();
+
+  // Crisp top walkable surface bar (Y = 0)
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.78)';
+  ctx.lineWidth = 2.0 / z;
+  ctx.beginPath();
+  ctx.moveTo(left, 0);
+  ctx.lineTo(right, 0);
+  ctx.stroke();
+
+  // Left & right ledge accent bars + resize grip ticks
+  const gripInset = Math.min(5 / z, w * 0.12);
+  const gripTop = h * 0.28;
+  const gripBot = h * 0.72;
+  ctx.strokeStyle = 'rgba(167, 243, 208, 0.52)';
+  ctx.lineWidth = 1.5 / z;
+  ctx.beginPath();
+  ctx.moveTo(left, 0);
+  ctx.lineTo(left, h);
+  ctx.moveTo(right, 0);
+  ctx.lineTo(right, h);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(167, 243, 208, 0.30)';
+  ctx.lineWidth = 1.0 / z;
+  ctx.beginPath();
+  ctx.moveTo(left + gripInset, gripTop);
+  ctx.lineTo(left + gripInset, gripBot);
+  ctx.moveTo(right - gripInset, gripTop);
+  ctx.lineTo(right - gripInset, gripBot);
+  ctx.stroke();
+
+  // Crisp unscaled width/bounds label centered inside the floor block
+  const screenW = w * z;
+  if (screenW >= 48) {
+    ctx.save();
+    ctx.translate((left + right) / 2, h / 2);
+    ctx.scale(1 / z, 1 / z);
+    ctx.font = '600 10px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const fmt = (n: number) => (n > 0 ? '+' + Math.round(n) : String(Math.round(n)));
+    const label = screenW >= 180
+      ? `GROUND · ${Math.round(w)}px  [${fmt(simLeft)} ~ ${fmt(simRight)}]`
+      : `${Math.round(w)}px`;
+    const pillW = ctx.measureText(label).width + 12;
+    drawRoundedRectPath(ctx, -pillW / 2, -8, pillW, 16, 4);
+    ctx.fillStyle = 'rgba(9, 11, 16, 0.42)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(52, 211, 153, 0.26)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(110, 231, 183, 0.78)';
+    ctx.fillText(label, 0, 0.5);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
 /** Resolves the active sprite & hurtbox for a move (default, AG_AIR_SPRITE, or script alt sprite). */
 export function resolveActiveMoveVisuals(
   move: MoveData,
-  opts: Pick<StageRenderOptions, 'useAirSprite' | 'activeAltSpriteId'>,
+  opts: Pick<StageRenderOptions, 'useAirSprite' | 'activeAltSpriteId' | 'staticOnly' | 'floor'>,
 ): {
   sprite: SpriteAsset | null;
   spriteOffset: [number, number] | null;
@@ -447,7 +762,7 @@ export function resolveActiveMoveVisuals(
       };
     }
   }
-  if (opts.useAirSprite && move.airSprite) {
+  if ((opts.useAirSprite || (!opts.staticOnly && opts.floor === false)) && move.airSprite) {
     return {
       sprite: move.airSprite,
       spriteOffset: move.airSpriteOffset,
@@ -497,14 +812,7 @@ export function renderStage(
   const originX = width / 2 + opts.panX;
   const originY = height / 2 + opts.panY;
 
-  // Subtle floor depth fill below ground plane
-  if (originY < height) {
-    const floorGrad = ctx.createLinearGradient(0, originY, 0, Math.min(height, originY + 80));
-    floorGrad.addColorStop(0, 'rgba(30, 41, 59, 0.28)');
-    floorGrad.addColorStop(1, 'rgba(9, 11, 16, 0)');
-    ctx.fillStyle = floorGrad;
-    ctx.fillRect(0, originY, width, Math.min(80, height - originY));
-  }
+  const showFloor = resolveShowFloor(move, opts);
 
   // 2. Pixel Ruler Grid
   if (opts.showGrid) {
@@ -558,13 +866,22 @@ export function renderStage(
     }
   }
 
-  // Ground line
-  ctx.strokeStyle = 'rgba(226, 232, 240, 0.48)';
-  ctx.lineWidth = 1.5;
+  // Faint horizontal Y=0 ruler axis across the viewport
+  ctx.save();
+  ctx.setLineDash([4, 6]);
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+  ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(0, originY);
   ctx.lineTo(width, originY);
   ctx.stroke();
+  ctx.restore();
+
+  // Finite colored stage floor block when floor is enabled
+  if (showFloor) {
+    const bounds = resolveVisualFloorBounds(move, opts);
+    drawStageFloor(ctx, originX, originY, z, bounds.left, bounds.right, bounds.simLeft, bounds.simRight);
+  }
 
   if (!mod || !move) {
     if (opts.showDummy) {
@@ -576,7 +893,7 @@ export function renderStage(
   const dummyHits = opts.showDummy ? getHitboxesHittingDummy(move, frame, opts) : [];
 
   const flip = opts.flip ? -1 : 1;
-  const sim = getSimulatedOffset(move, frame, opts.simMove, opts.whiffMode);
+  const sim = getSimulatedOffset(move, frame, opts.simMove, opts.whiffMode, opts);
   const drawOriginX = originX + sim.dx * flip * z;
   const drawOriginY = originY + sim.dy * z;
   const sprFrameIdx = getSpriteFrameIndex(move, frame, opts.whiffMode);
@@ -586,12 +903,68 @@ export function renderStage(
   ctx.scale(flip * z, z);
   ctx.imageSmoothingEnabled = false;
 
-  // 3. Character Sprite (supports default, AG_AIR_SPRITE, and script altSprites + real palette recoloring!)
-  const visuals = resolveActiveMoveVisuals(move, opts);
+  if (opts.simMove && move.scene && move.scene.focus!=='extra') {
+    ctx.save();
+    ctx.translate(-sim.dx,-sim.dy);
+    ctx.strokeStyle='#fbbf24';
+    ctx.lineWidth=1.6/z;
+    ctx.setLineDash([5/z,3/z]);
+    ctx.beginPath();
+    ctx.moveTo(0,0);
+    for(const p of move.scene.positions) ctx.lineTo(p.dx,p.dy);
+    ctx.stroke();
+    ctx.fillStyle='#fbbf24';
+    const end=move.scene.positions.at(-1);
+    if(end) for(const p of [{dx:0,dy:0},end]) {
+      ctx.beginPath();
+      ctx.arc(p.dx,p.dy,3/z,0,Math.PI*2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  // 3. Character Sprite & Pre/Post/Article/VFX Layers
+  const pose = getPoseAtFrame(move, frame);
+  const visuals = resolveActiveMoveVisuals(pose, opts);
   const activeSprite = visuals.sprite;
   const activeSpriteOffset = visuals.spriteOffset;
+  const frameLayers = move.scene?.layers[frame] ?? [];
+  const drawSceneLayer = (layer: (typeof frameLayers)[number]) => {
+    const surface = surfaceCache.getSurfaceSync(
+      layer.sprite,
+      {
+        colorData: mod.colorData,
+        paletteIndex: opts.paletteIndex,
+        rawMask: opts.rawMask,
+        applyPalette: layer.applyPalette ?? true,
+      },
+      onSpriteReady,
+    );
+    if (!surface) return;
+    const sx = layer.scaleX ?? mod.drawScale;
+    const sy = layer.scaleY ?? mod.drawScale;
+    ctx.save();
+    ctx.translate(layer.x - sim.dx, layer.y - sim.dy);
+    if (layer.angle) ctx.rotate((-layer.angle * Math.PI) / 180);
+    if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
+    if (layer.alpha !== undefined && layer.alpha < 1) ctx.globalAlpha *= Math.max(0, layer.alpha);
+    drawSpriteFrame(
+      ctx,
+      surface,
+      layer.sprite,
+      layer.index,
+      layer.offset ?? [layer.sprite.frameW / 2, layer.sprite.frameH],
+      1,
+    );
+    ctx.restore();
+  };
 
-  if (opts.showSprite && activeSprite) {
+  if (opts.showSprite) {
+    for (const layer of frameLayers) {
+      if (layer.behind) drawSceneLayer(layer);
+    }
+  }
+
+  if (opts.showSprite && activeSprite && move.scene?.focus !== 'extra') {
     const sprSurface = surfaceCache.getSurfaceSync(
       activeSprite,
       {
@@ -604,7 +977,26 @@ export function renderStage(
     );
     if (sprSurface) {
       const off = activeSpriteOffset ?? [activeSprite.frameW / 2, activeSprite.frameH * 0.75];
-      drawSpriteFrame(ctx, sprSurface, activeSprite, sprFrameIdx, off, mod.drawScale);
+      const strongFlash = Boolean(move.scene?.strongFlashing?.[frame]);
+      const winInv = getWindowAtFrame(move, frame, opts.whiffMode)?.invincibility ?? 0;
+      const armor =
+        move.scene?.armorState?.[frame] ??
+        (winInv === 3 ? 2 : winInv === 4 ? 1 : 0);
+      const invincibility =
+        move.scene?.invincibilityState?.[frame] ??
+        (winInv === 1 ? 1 : winInv === 2 ? 2 : 0);
+      drawSpriteFrame(ctx, sprSurface, activeSprite, sprFrameIdx, off, mod.drawScale, {
+        strongFlash,
+        armor,
+        invincibility,
+        frame,
+      });
+    }
+  }
+
+  if (opts.showSprite) {
+    for (const layer of frameLayers) {
+      if (!layer.behind) drawSceneLayer(layer);
     }
   }
 
@@ -612,7 +1004,7 @@ export function renderStage(
   const activeHurtboxSpr = visuals.hurtboxSprite;
   const activeHurtboxOff = visuals.hurtboxOffset;
 
-  if (opts.showHurtbox) {
+  if (opts.showHurtbox && move.scene?.focus!=='extra') {
     if (activeHurtboxSpr) {
       const hurtSurface = surfaceCache.getSurfaceSync(
         activeHurtboxSpr,
@@ -621,14 +1013,14 @@ export function renderStage(
       );
       if (hurtSurface) {
         const off = activeHurtboxOff ?? [activeHurtboxSpr.frameW / 2, activeHurtboxSpr.frameH];
-        const hFrame = move.hurtboxIsFallback && !visuals.usesCustomHurtbox ? 0 : sprFrameIdx;
+        const hFrame = pose.hurtboxIsFallback && !visuals.usesCustomHurtbox ? 0 : sprFrameIdx;
         ctx.save();
         ctx.globalAlpha = opts.showSprite ? 0.45 : 0.78;
         drawSpriteFrame(ctx, hurtSurface, activeHurtboxSpr, hFrame, off, 1);
         ctx.restore();
       }
-    } else if (move.builtinHurtbox) {
-      const { w, h } = move.builtinHurtbox;
+    } else if (pose.builtinHurtbox) {
+      const { w, h } = pose.builtinHurtbox;
       ctx.save();
       ctx.fillStyle = opts.showSprite ? 'rgba(0, 255, 85, 0.34)' : 'rgba(0, 255, 85, 0.56)';
       ctx.strokeStyle = '#34d399';
@@ -652,18 +1044,22 @@ export function renderStage(
   // 5. Projectile trajectories & active projectiles
   if (opts.showProjectile && move.hasProjectile) {
     // Draw clear trajectory preview for all projectile hitboxes on this move
-    for (const hb of move.hitboxes) {
-      if (hb.type !== 2 || !hb.projectile) continue;
-      const path = computeProjectileFullPath(hb, 65);
+    const paths: { x: number; y: number }[][] = move.scene ? move.scene.shots.map(s=>s.points)
+      : move.hitboxes.filter(h=>h.type===2 && h.projectile).map(h=>computeProjectileFullPath(h,65));
+    const manual = move.hitboxes.find(h=>h.dynamicOnly && h.projectile &&
+      h.index===(opts.hoveredHitboxIndex??opts.selectedHitboxIndex));
+    if(move.scene && manual && !move.scene.shots.some(s=>s.hitbox.index===manual.index))
+      paths.push(computeProjectileFullPath(manual,480).map(p=>({x:p.x+sim.dx,y:p.y+sim.dy})));
+    for (const path of paths) {
       if (path.length >= 2) {
         ctx.save();
         ctx.strokeStyle = 'rgba(34, 211, 238, 0.58)';
         ctx.lineWidth = 1.8 / z;
         ctx.setLineDash([4 / z, 4 / z]);
         ctx.beginPath();
-        ctx.moveTo(path[0].x, path[0].y);
+        ctx.moveTo(path[0].x-(move.scene?sim.dx:0), path[0].y-(move.scene?sim.dy:0));
         for (let i = 1; i < path.length; i++) {
-          ctx.lineTo(path[i].x, path[i].y);
+          ctx.lineTo(path[i].x-(move.scene?sim.dx:0), path[i].y-(move.scene?sim.dy:0));
         }
         ctx.stroke();
         ctx.setLineDash([]);
@@ -701,7 +1097,11 @@ export function renderStage(
           ];
           ctx.save();
           ctx.translate(proj.x, proj.y);
-          drawSpriteFrame(ctx, pSurf, hb.projectile.sprite, proj.animFrame, pOff, mod.drawScale);
+          // GML's positive angles turn counterclockwise. Rotate the artwork
+          // around its configured origin independently of knockback and collision.
+          if (proj.spriteAngle) ctx.rotate(-proj.spriteAngle * Math.PI / 180);
+          if (proj.facing < 0) ctx.scale(-1, 1);
+          drawSpriteFrame(ctx, pSurf, hb.projectile.sprite, proj.animFrame, pOff, 1);
           ctx.restore();
         }
       }
@@ -774,7 +1174,7 @@ export function renderStage(
     }
 
     // 6.5 Dynamic-only hitbox preview when clicked/hovered in the right inspector panel
-    const dynHb = getPreviewDynamicHitbox(move, opts);
+    const dynHb = getPreviewDynamicHitbox(move, opts, frame);
     if (dynHb && dynHb.w > 0 && dynHb.h > 0) {
         const isProj = dynHb.type === 2;
         const col = isProj ? PROJECTILE_COLOR : HITBOX_COLORS[(dynHb.index - 1) % HITBOX_COLORS.length];
@@ -798,7 +1198,7 @@ export function renderStage(
             ctx.save();
             ctx.globalAlpha = 0.85;
             ctx.translate(dynHb.x, dynHb.y);
-            drawSpriteFrame(ctx, pSurf, dynHb.projectile.sprite, 0, pOff, mod.drawScale);
+            drawSpriteFrame(ctx, pSurf, dynHb.projectile.sprite, Math.floor(frame*(dynHb.projectile.animSpeed||0.2))%Math.max(1,dynHb.projectile.sprite.frames), pOff, 1);
             ctx.restore();
           }
         }
@@ -862,7 +1262,7 @@ export function hitTestActiveHitbox(
 ): HitboxData | null {
   if (!move || !opts.showHitbox) return null;
   const flip = opts.flip ? -1 : 1;
-  const sim = getSimulatedOffset(move, frame, opts.simMove, opts.whiffMode);
+  const sim = getSimulatedOffset(move, frame, opts.simMove, opts.whiffMode, opts);
   const lx = worldX * flip - sim.dx;
   const ly = worldY - sim.dy;
 

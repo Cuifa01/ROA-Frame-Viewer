@@ -49,15 +49,20 @@ export async function exportMoveGif(
     rawMask: baseOpts.rawMask,
     applyPalette: true,
   };
-  const visuals = resolveActiveMoveVisuals(move, baseOpts);
-  await surfaceCache.getSurfaceAsync(visuals.sprite, palOpts);
-  await surfaceCache.getSurfaceAsync(visuals.hurtboxSprite, {
-    colorData: null,
-    paletteIndex: 0,
-    rawMask: true,
-    applyPalette: false,
-  });
-  for (const hb of move.hitboxes) {
+  for (const pose of [move, move.scene?.restPose]) {
+    if (!pose) continue;
+    const visuals = resolveActiveMoveVisuals(pose, baseOpts);
+    await surfaceCache.getSurfaceAsync(visuals.sprite, palOpts);
+    await surfaceCache.getSurfaceAsync(visuals.hurtboxSprite, {
+      colorData: null,
+      paletteIndex: 0,
+      rawMask: true,
+      applyPalette: false,
+    });
+  }
+  const extras = new Set(move.scene?.layers.flat().map(l=>l.sprite));
+  for (const sprite of extras) await surfaceCache.getSurfaceAsync(sprite, palOpts);
+  for (const hb of move.scene?.shots.map(s=>s.hitbox) ?? move.hitboxes) {
     if (hb.projectile?.sprite) {
       await surfaceCache.getSurfaceAsync(hb.projectile.sprite, palOpts);
     }
@@ -65,7 +70,7 @@ export async function exportMoveGif(
 
   const totalFrames = Math.max(
     1,
-    Math.min(180, getEffectiveTotalFrames(move, baseOpts.whiffMode, baseOpts.showBranchWindows)),
+    Math.min(180, getEffectiveTotalFrames(move, baseOpts.whiffMode)),
   );
   const width = 480;
   const height = 360;

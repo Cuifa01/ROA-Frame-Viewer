@@ -4,6 +4,7 @@ export const DYNAMIC_SCRIPT_FILES = [
   'scripts/attack_update.gml',
   'scripts/set_attack.gml',
   'scripts/hit_player.gml',
+  'scripts/got_hit.gml',
   'scripts/hitbox_init.gml',
   'scripts/hitbox_update.gml',
   'scripts/update.gml',

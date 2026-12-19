@@ -1,4 +1,5 @@
 import type { ActiveSpan, AttackWindow, HitboxData, MoveData } from './types';
+import { DEFAULT_FLOOR_LEFT, DEFAULT_FLOOR_RIGHT, moveFeet, windowVelocity } from './motion';
 
 export interface SimPosition {
   dx: number;
@@ -13,19 +14,18 @@ export interface ProjectileInstanceState {
   vx: number;
   vy: number;
   animFrame: number;
+  spriteAngle: number;
+  facing: number;
   trail: Array<{ x: number; y: number }>;
 }
 
-/** Returns total playable frames for the current Hit/Whiff + Branch Windows mode. */
+/** Returns total playable frames for the current Hit/Whiff mode. */
 export function getEffectiveTotalFrames(
   move: MoveData | null,
   whiffMode = false,
-  showBranchWindows = false,
 ): number {
   if (!move) return 0;
-  if (showBranchWindows && move.branchWindowCount > 0) {
-    return whiffMode ? move.totalFramesWhiffWithBranch : move.totalFramesWithBranch;
-  }
+  if (move.scene) return move.scene.duration;
   return whiffMode ? move.totalFramesWhiff : move.totalFrames;
 }
 
@@ -35,7 +35,8 @@ export function getWindowAtFrame(
   frame: number,
   whiffMode = false,
 ): AttackWindow | null {
-  if (!move || move.windows.length === 0) return null;
+  if (!move || move.windows.length === 0 || (move.scene && frame>=move.scene.action)) return null;
+  frame=move.scene?.sourceFrames[frame]??frame;
   for (const w of move.windows) {
     const s = whiffMode ? w.whiffStartFrame : w.startFrame;
     const e = whiffMode ? w.whiffEndFrame : w.endFrame;
@@ -44,17 +45,37 @@ export function getWindowAtFrame(
   return move.windows[move.windows.length - 1];
 }
 
+/** The action clock stops at recovery, even if other entities keep playing. */
+export function getPoseAtFrame(move: MoveData, frame: number): MoveData {
+  const scene = move.scene;
+  return scene?.restPose && frame >= scene.action ? scene.restPose : move;
+}
+
 /** Returns the 0-indexed sprite animation frame for the current gameplay frame. */
 export function getSpriteFrameIndex(
   move: MoveData | null,
   frame: number,
   whiffMode = false,
 ): number {
-  const w = getWindowAtFrame(move, frame, whiffMode);
+  if (!move) return 0;
+  if (move.scene?.spriteFrames[frame] !== undefined) return move.scene.spriteFrames[frame];
+  const pose = getPoseAtFrame(move, frame);
+  if (move.scene && pose !== move) {
+    frame = (frame - move.scene.action) % Math.max(1, pose.totalFrames);
+    whiffMode = false;
+  } else if (move.scene) {
+    // Mods without a rest sprite can still show the last valid action frame.
+    frame = Math.min(frame, move.scene.action - 1);
+  }
+  const w = getWindowAtFrame(pose, frame, whiffMode);
   if (!w) return 0;
   const start = whiffMode ? w.whiffStartFrame : w.startFrame;
   const len = whiffMode ? w.whiffLength : w.length;
-  const local = Math.max(0, frame - start);
+  const local = Math.max(0, (pose.scene?.sourceFrames[frame] ?? frame) - start);
+  return windowSpriteFrame(w, local, len);
+}
+
+export function windowSpriteFrame(w: AttackWindow, local: number, len: number): number {
   const ratio = len > 0 ? local / len : 0;
   const idx = w.animStart + Math.min(Math.max(1, w.animFrames) - 1, Math.floor(ratio * Math.max(1, w.animFrames)));
   return Math.max(0, idx);
@@ -67,6 +88,12 @@ export function getActiveMeleeHitboxes(
   whiffMode = false,
 ): HitboxData[] {
   if (!move) return [];
+  if (move.scene) {
+    const pos = move.scene.positions[frame];
+    return [...(move.scene.ownerMelee[frame] ?? []), ...(move.scene.melee[frame] ?? []).map(h => ({
+      ...h, x: h.x - (pos?.dx ?? 0), y: h.y - (pos?.dy ?? 0),
+    }))];
+  }
   return move.hitboxes.filter((h) => {
     if (h.dynamicOnly || h.type === 2) return false;
     const s = whiffMode ? h.whiffStartFrame : h.startFrame;
@@ -82,6 +109,8 @@ export function getActiveHitboxes(
   whiffMode = false,
 ): HitboxData[] {
   if (!move) return [];
+  if (move.scene) return [...getActiveMeleeHitboxes(move,frame,whiffMode),
+    ...move.scene.shots.filter(s=>s.points[frame-s.start]).map(s=>s.points[frame-s.start].hitbox)];
   return move.hitboxes.filter((h) => {
     if (h.dynamicOnly) return false;
     const s = whiffMode ? h.whiffStartFrame : h.startFrame;
@@ -102,6 +131,19 @@ export function getActiveProjectiles(
 ): ProjectileInstanceState[] {
   if (!move) return [];
   const results: ProjectileInstanceState[] = [];
+  if(move.scene) {
+    const pos=move.scene.positions[frame];
+    for(const shot of move.scene.shots) {
+      const age=frame-shot.start;
+      const p=shot.points[age];
+      if(!p) continue;
+      const next=shot.points[age+1]??p;
+      results.push({hitbox:p.hitbox,age,x:p.x-(pos?.dx??0),y:p.y-(pos?.dy??0),
+        vx:next.x-p.x,vy:next.y-p.y,animFrame:p.anim,spriteAngle:p.spriteAngle,facing:p.facing,
+        trail:shot.points.slice(0,age+1)});
+    }
+    return results;
+  }
 
   for (const h of move.hitboxes) {
     if (h.dynamicOnly || h.type !== 2 || !h.projectile) continue;
@@ -141,6 +183,8 @@ export function getActiveProjectiles(
       vx,
       vy,
       animFrame,
+      spriteAngle: 0,
+      facing: 1,
       trail,
     });
   }
@@ -181,42 +225,29 @@ export function getSimulatedOffset(
   frame: number,
   enabled: boolean,
   whiffMode = false,
+  stage: { floor?: boolean; floorLeft?: number; floorRight?: number; useAirSprite?: boolean; activeAltSpriteId?: string | null } = {},
 ): SimPosition {
   if (!enabled || !move || move.windows.length === 0) return { dx: 0, dy: 0 };
-  let dx = 0;
-  let dy = 0;
-  let vx = 0;
-  let vy = 0;
-
+  if(move.scene?.positions[frame]) return move.scene.positions[frame];
+  if (move.kind !== 'attack') return { dx: 0, dy: 0 };
+  const defaultAir = move.category === 'aerials' || move.id.endsWith('_air');
+  const floor = stage.floor ?? !defaultAir;
+  const left = stage.floorLeft ?? DEFAULT_FLOOR_LEFT;
+  const right = stage.floorRight ?? DEFAULT_FLOOR_RIGHT;
+  let airborne = !!stage.useAirSprite || stage.activeAltSpriteId === 'air' || !floor;
+  let dx = 0, dy = 0, vx = 0, vy = 0;
   for (let t = 0; t <= frame; t++) {
     const w = getWindowAtFrame(move, t, whiffMode);
     if (!w) continue;
-    const wStart = whiffMode ? w.whiffStartFrame : w.startFrame;
-
-    // Horizontal speed types: 0 = default (set/preserve), 1 = set every frame, 2 = set on first frame
-    if (w.hspeedType === 1) {
-      vx = w.hspeed;
-    } else if (w.hspeedType === 2) {
-      if (t === wStart) vx = w.hspeed;
-      else vx *= 0.92;
-    } else {
-      if (w.hspeed !== 0) vx = w.hspeed;
-      else vx *= 0.85;
-    }
-
-    // Vertical speed types: 0 = default, 1 = set every frame, 2 = set on first frame
-    if (w.vspeedType === 1) {
-      vy = w.vspeed;
-    } else if (w.vspeedType === 2) {
-      if (t === wStart) vy = w.vspeed;
-      else vy += w.customGravity ?? 0.5;
-    } else {
-      if (w.vspeed !== 0) vy = w.vspeed;
-      else vy = 0;
-    }
-
-    dx += vx;
-    dy += vy;
+    const first = t === (whiffMode ? w.whiffStartFrame : w.startFrame);
+    const speed = windowVelocity(w, first, airborne, t > 0, vx, vy, move.movementStats, !!move.usesCustomGravity);
+    const step = moveFeet(dx, dy, speed.hsp, speed.vsp, airborne, move.offLedge, floor,
+      Math.min(left, right), Math.max(left, right));
+    dx = step.x;
+    dy = step.y;
+    vx = step.hsp;
+    vy = step.vsp;
+    airborne = !!step.free;
   }
 
   return { dx, dy };

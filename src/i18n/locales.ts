@@ -25,8 +25,15 @@ export interface Translations {
     aerials: string;
     specials: string;
     extra: string;
+    taunts: string;
     movement: string;
     sprites: string;
+  };
+  moveTags: {
+    counter: string;
+    grab: string;
+    stance: string;
+    super: string;
   };
   toolbar: {
     sprite: string;
@@ -276,8 +283,15 @@ export const LOCALES: Record<Locale, Translations> = {
       aerials: '空中攻击',
       specials: '特殊技',
       extra: '扩展 / 派生',
+      taunts: '嘲讽 / 演出',
       movement: '基础动作',
       sprites: '未绑定贴图',
+    },
+    moveTags: {
+      counter: '格挡 / 反击',
+      grab: '投技 / 抓取',
+      stance: '形态 / 状态切换',
+      super: '大招 / 必杀',
     },
     toolbar: {
       sprite: '角色贴图',
@@ -525,8 +539,15 @@ export const LOCALES: Record<Locale, Translations> = {
       aerials: 'Aerials',
       specials: 'Specials',
       extra: 'Extra / Variants',
+      taunts: 'Taunt & Misc',
       movement: 'Movement',
       sprites: 'Unbound Sprites',
+    },
+    moveTags: {
+      counter: 'Guard / Counter',
+      grab: 'Grab / Throw',
+      stance: 'Stance / Mode Switch',
+      super: 'Super / Ultimate',
     },
     toolbar: {
       sprite: 'Sprite',
