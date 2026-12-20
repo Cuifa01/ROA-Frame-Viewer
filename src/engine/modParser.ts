@@ -2,7 +2,6 @@ import { parseGml } from './gml/parser';
 import type { GmlProgram } from './gml/ast';
 import { extractSpriteRefName, GmlVM, toNum, type GmlValue } from './gml/evaluator';
 import {
-  detectFormTriggers,
   extractScriptAltSprites,
   type FormTriggerSpec,
 } from './formDetector';
@@ -1504,8 +1503,8 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
   const basePass = executePass(undefined);
   const colorData = parseColorsAndShader(colorsText, initShaderText, basePass.vm.instanceVars, initText);
 
-  // Detect generic character-wide multi-form / Stand / mode conditional branches
-  const formTriggers = detectFormTriggers(parsedAttacks, basePass.vm);
+  // Multi-form / Stand switcher is temporarily disabled while reworked.
+  const formTriggers: FormTriggerSpec[] = [];
 
   const attackSig = (m: MoveData) =>
     `${m.atkConst}|${m.sprite?.key ?? ''}|${m.totalFrames}|${m.hitboxes.length}|${m.maxDamage}|${m.hurtboxSprite?.key ?? ''}`;
