@@ -94,6 +94,7 @@
 | **扩展 / 派生** | 投技（`AT_*THROW`）与扩展/自定义招式（`AT_EXTRA_1~3` 或自定义攻击编号）。 |
 | **基础动作** | 移动与防御动作（待机、步行、冲刺、跳跃、招架、翻滚、空闪、受击等）。 |
 | **未绑定贴图** | `sprites/` 目录中尚未被任何 `.gml` 脚本引用的独立贴图条，方便半成品作者在写代码前直接预览动画帧。 |
+| **疑似未启用** | 脚本中未找到有效入口的 `_2`、`_AIR`、`_GROUND` 和 `AT_EXTRA_*` 招式。默认折叠，可按文件名搜索并预览。动态计算的招式编号可能漏判。 |
 | **`形态 / 分支` 切换栏** | 当角色招式脚本里自动检测到多形态 / 替身 / 分身 / 模式条件分支（如 `if (is_the_world)`、`get_synced_var(...) == ...`、`alt_cur == ...` 等，通用 AST 自动识别）时自动出现，一键切换整套形态招式、角色参数与全招式帧表。 |
 | **`F11`**（蓝色胶囊） | **首发帧（Startup）**：第 11 帧首次出现攻击判定（从第 1 帧开始计数）。 |
 | **`29f`**（灰色胶囊） | **命中总帧数**：按 60 FPS 计算该招式命中时的总持续帧数。 |
@@ -177,6 +178,6 @@ npm run stress-test -- --dir "<SteamLibrary>/steamapps/workshop/content/383980" 
 ## 致谢与协议
 
 - 作者：**Nanami**（GitHub: [@Cuifa01](https://github.com/Cuifa01)）
-- [demo/ROA_Character_Template](demo/ROA_Character_Template) 基于社区维护的 [Rivals Assistant Character Template](https://github.com/Rivals-Workshop-Community-Projects/rivals-character-template)，仅作为无版权风险的默认演示角色。
+- [demo/Tester_the_Template_Man](demo/Tester_the_Template_Man) 为 Bar-Kun 制作的社区角色模板 [Tester the Template Man](https://steamcommunity.com/sharedfiles/filedetails/?id=2859046287)（Steam 创意工坊 ID `2859046287`），作者允许自由修改、学习与复用，仅作为默认演示角色。
 - 文档配图中使用了创意工坊角色 **Roland**（作者 `roboshyguy`，工坊 ID `3232004081`）作为界面演示案例；本仓库不包含任何第三方角色文件。
 - *Rivals of Aether* 为 Aether Studios 注册商标，本项目为独立开源社区工具，采用 [MIT 协议](LICENSE) 发布。

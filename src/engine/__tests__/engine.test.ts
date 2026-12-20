@@ -138,59 +138,49 @@ describe('PNG oversized strip slicer & frame math', () => {
   });
 });
 
-describe('Full parse of bundled demo/ROA_Character_Template', () => {
-  it('extracts all 18 attacks, HG_PARENT_HITBOX inheritance, whifflag, projectiles, and palettes', async () => {
-    const demoDir = path.resolve(process.cwd(), 'demo', 'ROA_Character_Template');
-    const mod = await parseRoAMod(makeNodeSource(demoDir, 'ROA_Character_Template'));
+describe('Full parse of bundled demo/Tester_the_Template_Man', () => {
+  it('extracts attacks, whifflag, projectiles, palettes, and hurtboxes from Tester', async () => {
+    const demoDir = path.resolve(process.cwd(), 'demo', 'Tester_the_Template_Man');
+    const mod = await parseRoAMod(makeNodeSource(demoDir, 'Tester_the_Template_Man'));
 
-    expect(mod.name).toBe('Template');
-    expect(mod.parseStats.attackFilesTotal).toBe(18);
-    expect(mod.parseStats.attacksExtracted).toBe(18);
+    expect(mod.name).toBe('Tester');
+    expect(mod.author).toBe('Bar-Kun');
+    expect(mod.drawScale).toBe(2);
+    expect(mod.parseStats.attackFilesTotal).toBe(23);
+    expect(mod.parseStats.attacksExtracted).toBe(21);
     expect(mod.diagnostics).toEqual([]);
 
-    // Verify NAir HG_PARENT_HITBOX inheritance: Hitbox #2 inherits 65x65, dmg=2, angle=45 from Hitbox #1!
+    // Verify NAir landing lag and hitboxes
     const nair = mod.moves.find((m) => m.id === 'nair');
     expect(nair).toBeDefined();
-    expect(nair!.hitboxes.length).toBe(3);
-    const hb2 = nair!.hitboxes[1];
-    expect(hb2.inheritedFrom).toBe(1);
-    expect(hb2.w).toBe(65);
-    expect(hb2.h).toBe(65);
-    expect(hb2.damage).toBe(2);
-    expect(hb2.angle).toBe(45);
-    expect(hb2.group).toBe(1);
-    expect(nair!.landingLag).toBe(4);
-    expect(nair!.landingLagWhiff).toBe(6);
+    expect(nair!.hitboxes.length).toBe(2);
+    expect(nair!.landingLag).toBe(5);
+    expect(nair!.landingLagWhiff).toBe(8);
 
-    // Verify FStrong whifflag: W7 is 21f hit -> 32f whiff (+11f)
+    // Verify FStrong charge window and whifflag
     const fstrong = mod.moves.find((m) => m.id === 'fstrong');
     expect(fstrong).toBeDefined();
-    expect(fstrong!.chargeWindow).toBe(1);
-    expect(fstrong!.totalFrames).toBe(45);
-    expect(fstrong!.totalFramesWhiff).toBe(56);
+    expect(fstrong!.chargeWindow).toBe(2);
+    expect(fstrong!.totalFrames).toBe(40);
+    expect(fstrong!.totalFramesWhiff).toBe(51);
 
     // Verify NSpecial projectile physics
     const nspecial = mod.moves.find((m) => m.id === 'nspecial');
     expect(nspecial).toBeDefined();
     expect(nspecial!.hasProjectile).toBe(true);
-    const projHb = nspecial!.hitboxes[0];
-    expect(projHb.type).toBe(2);
-    expect(projHb.projectile?.hspeed).toBe(18);
-    const projsAtSpawn = getActiveProjectiles(nspecial!, projHb.startFrame!, false);
-    expect(projsAtSpawn.length).toBe(1);
-    expect(projsAtSpawn[0].x).toBe(32);
+    const projHb = nspecial!.hitboxes.find((h) => h.type === 2);
+    expect(projHb).toBeDefined();
+    expect(projHb!.projectile?.hspeed).toBe(12);
 
-    // Verify colors.gml 6 palettes
+    // Verify colors.gml 19 palettes
     expect(mod.colorData).not.toBeNull();
-    expect(mod.colorData!.numPalettes).toBe(6);
+    expect(mod.colorData!.numPalettes).toBe(19);
 
-    // Verify built-in hurtbox (ex_guy_hurt_box / ex_guy_crouch_box) and custom *_hurt sprite
+    // Verify built-in hurtbox (ex_guy_hurt_box / ex_guy_crouch_box)
     const idleMove = mod.moves.find((m) => m.id === 'move_idle');
     expect(idleMove?.builtinHurtbox).toEqual({ w: 42, h: 59, assetName: 'ex_guy_hurt_box' });
     const crouchMove = mod.moves.find((m) => m.id === 'move_crouch');
     expect(crouchMove?.builtinHurtbox).toEqual({ w: 42, h: 36, assetName: 'ex_guy_crouch_box' });
-    const ftiltMove = mod.moves.find((m) => m.id === 'ftilt');
-    expect(ftiltMove?.hurtboxSprite?.key).toBe('ftilt_hurt');
   });
 
   it('gracefully loads an unfinished WIP mod missing config.ini, load.gml, colors.gml, sprites, or windows', async () => {
@@ -304,8 +294,8 @@ describe('Scale reference dummy dimensions & hitbox intersection', () => {
     expect(eIdle.w).toBe(80);
     expect(eIdle.h).toBe(64);
 
-    const demoDir = path.resolve(process.cwd(), 'demo', 'ROA_Character_Template');
-    const mod = await parseRoAMod(makeNodeSource(demoDir, 'ROA_Character_Template'));
+    const demoDir = path.resolve(process.cwd(), 'demo', 'Tester_the_Template_Man');
+    const mod = await parseRoAMod(makeNodeSource(demoDir, 'Tester_the_Template_Man'));
     const ftilt = mod.moves.find((m) => m.id === 'ftilt')!;
     const activeFrame = (ftilt.startup ?? 1) - 1;
 
