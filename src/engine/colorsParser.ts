@@ -47,10 +47,51 @@ function extractPaletteCommentNames(source: string): Record<number, string> {
   return names;
 }
 
+export function parseRawColorSlots(colorsGml: string | null): Map<number, Record<number, RGB>> | null {
+  if (!colorsGml || !colorsGml.trim()) return null;
+  const vm = new GmlVM();
+  const paletteSlots = new Map<number, Record<number, RGB>>();
+
+  vm.setBuiltin('set_num_palettes', () => 0);
+  vm.setBuiltin('set_color_profile_slot_range', () => 0);
+  vm.setBuiltin('set_color_profile_slot', (args) => {
+    if (args.length < 5) return 0;
+    const colorSlot = Math.trunc(toNum(args[0], -1));
+    const shadeSlot = Math.trunc(toNum(args[1], -1));
+    if (colorSlot < 0 || shadeSlot < 0 || colorSlot > 64 || shadeSlot > 32) return 0;
+    const rgb: RGB = {
+      r: clampByte(toNum(args[2], 0)),
+      g: clampByte(toNum(args[3], 0)),
+      b: clampByte(toNum(args[4], 0)),
+    };
+    let map = paletteSlots.get(colorSlot);
+    if (!map) {
+      map = {};
+      paletteSlots.set(colorSlot, map);
+    }
+    map[shadeSlot] = rgb;
+    return 0;
+  });
+
+  const getSlotComponent = (altIdx: number, shadeIdx: number, comp: 'r' | 'g' | 'b') => {
+    const p = paletteSlots.get(altIdx) ?? paletteSlots.get(0);
+    const rgb = p?.[shadeIdx] ?? paletteSlots.get(0)?.[shadeIdx];
+    return rgb ? rgb[comp] : 0;
+  };
+  vm.setBuiltin('get_color_profile_slot_r', (a) => getSlotComponent(Math.trunc(toNum(a[0])), Math.trunc(toNum(a[1])), 'r'));
+  vm.setBuiltin('get_color_profile_slot_g', (a) => getSlotComponent(Math.trunc(toNum(a[0])), Math.trunc(toNum(a[1])), 'g'));
+  vm.setBuiltin('get_color_profile_slot_b', (a) => getSlotComponent(Math.trunc(toNum(a[0])), Math.trunc(toNum(a[1])), 'b'));
+
+  const prog = parseGml(colorsGml);
+  vm.run(prog, { maxSteps: 60_000 });
+  return paletteSlots.size > 0 ? paletteSlots : null;
+}
+
 export function parseColorsAndShader(
   colorsGml: string | null,
   initShaderGml: string | null,
   sharedVars?: Map<string, unknown>,
+  initGml?: string | null,
 ): ColorData | null {
   if (!colorsGml || !colorsGml.trim()) return null;
 
@@ -129,6 +170,13 @@ export function parseColorsAndShader(
 
   // Prepare init_shader.gml AST once if present
   const shaderProg = initShaderGml && initShaderGml.trim() ? parseGml(initShaderGml) : null;
+  // If init.gml reads palette colors (e.g. get_color_profile_slot_r/g/b or get_player_color),
+  // re-run it per palette index so color-dependent init variables (like Mokou's fire_col)
+  // evaluate with that exact palette's RGB slots before init_shader.gml runs.
+  const initForShaderProg =
+    shaderProg && initGml && /(?:get_color_profile_slot_|get_player_color)/i.test(initGml)
+      ? parseGml(initGml)
+      : null;
   let hasInitShaderOverrides = false;
 
   const palettes: PaletteProfile[] = [];
@@ -165,6 +213,9 @@ export function parseColorsAndShader(
       svm.setBuiltin('get_color_profile_slot_b', (a) =>
         getSlotComponent(Math.trunc(toNum(a[0])), Math.trunc(toNum(a[1])), 'b'),
       );
+      if (initForShaderProg) {
+        svm.run(initForShaderProg, { maxSteps: 60_000 });
+      }
       svm.setBuiltin('set_character_color_slot', (a) => {
         if (a.length < 4) return 0;
         const slot = Math.trunc(toNum(a[0], -1));

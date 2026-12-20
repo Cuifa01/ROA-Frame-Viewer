@@ -29,6 +29,7 @@ import {
   type DummyPresetId,
 } from '../engine/roaConstants';
 import type { Button } from '../engine/followUp';
+import type { HoldProbeResult } from '../engine/holdProbe';
 import type { HitboxData, MoveData, RoAMod } from '../engine/types';
 import { useI18n } from '../i18n';
 import type { SpriteSurfaceCache } from '../render/paletteRenderer';
@@ -37,6 +38,7 @@ import {
   hitTestActiveHitbox,
   hitTestFloorPlatform,
   hitTestReferenceDummy,
+  hitTestStageWall,
   renderStage,
   resolveActiveMoveVisuals,
   resolveShowFloor,
@@ -50,6 +52,7 @@ interface StageCanvasProps {
   move: MoveData | null;
   frame: number;
   renderOpts: StageRenderOptions;
+  holdProbe?: HoldProbeResult | null;
   onUpdateOpts: (patch: Partial<StageRenderOptions>) => void;
   onResetView: () => void;
   onSelectHitbox: (hbIndex: number | null) => void;
@@ -64,6 +67,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   move,
   frame,
   renderOpts,
+  holdProbe,
   onUpdateOpts,
   onResetView,
   onSelectHitbox,
@@ -79,12 +83,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   );
   const [hoverDummy, setHoverDummy] = useState(false);
   const [draggingDummy, setDraggingDummy] = useState(false);
+  const [hoverWall, setHoverWall] = useState(false);
+  const [draggingWall, setDraggingWall] = useState(false);
   const [hoverFloor, setHoverFloor] = useState<'left' | 'right' | 'body' | null>(null);
   const [draggingFloor, setDraggingFloor] = useState<'left' | 'right' | 'body' | null>(null);
   const [redrawNonce, setRedrawNonce] = useState(0);
 
   const dragRef = useRef<{
-    mode: 'none' | 'pan' | 'dummy' | 'floor-left' | 'floor-right' | 'floor-body';
+    mode: 'none' | 'pan' | 'dummy' | 'wall' | 'floor-left' | 'floor-right' | 'floor-body';
     startX: number;
     startY: number;
     origLeft: number;
@@ -157,6 +163,19 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         setHoverInfo(null);
         return;
       }
+      if (renderOpts.showWall && hitTestStageWall(renderOpts, wx, wy)) {
+        dragRef.current = {
+          mode: 'wall',
+          startX: wx - renderOpts.wallX,
+          startY: wy - renderOpts.wallY,
+          origLeft: 0,
+          origRight: 0,
+          moved: false,
+        };
+        setDraggingWall(true);
+        setHoverInfo(null);
+        return;
+      }
       const floorHit = hitTestFloorPlatform(move, renderOpts, wx, wy);
       if (floorHit) {
         const bounds = resolveVisualFloorBounds(move, renderOpts);
@@ -201,6 +220,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (Math.abs(nextX) <= 4) nextX = 0;
       if (Math.abs(nextY) <= 6) nextY = 0;
       onUpdateOpts({ dummyX: nextX, dummyY: nextY });
+      setHoverInfo(null);
+      return;
+    }
+
+    if (dragRef.current.mode === 'wall') {
+      dragRef.current.moved = true;
+      let nextX = Math.round(wx - dragRef.current.startX);
+      let nextY = Math.round(wy - dragRef.current.startY);
+      if (Math.abs(nextX) <= 4) nextX = 0;
+      if (Math.abs(nextY) <= 4) nextY = 0;
+      onUpdateOpts({ wallX: nextX, wallY: nextY });
       setHoverInfo(null);
       return;
     }
@@ -253,7 +283,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     const overDummy = hitTestReferenceDummy(renderOpts, wx, wy);
     if (overDummy !== hoverDummy) setHoverDummy(overDummy);
-    const overFloor = overDummy ? null : hitTestFloorPlatform(move, renderOpts, wx, wy);
+    const overWall = overDummy ? false : hitTestStageWall(renderOpts, wx, wy);
+    if (overWall !== hoverWall) setHoverWall(overWall);
+    const overFloor = overDummy || overWall ? null : hitTestFloorPlatform(move, renderOpts, wx, wy);
     if (overFloor !== hoverFloor) setHoverFloor(overFloor);
 
     const hit = hitTestActiveHitbox(move, frame, renderOpts, wx, wy);
@@ -273,6 +305,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const handleMouseUp = () => {
     dragRef.current.mode = 'none';
     setDraggingDummy(false);
+    setDraggingWall(false);
     setDraggingFloor(null);
   };
 
@@ -393,16 +426,47 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
                 </div>
               );
             })()}
-            {move.chargeWindow === null && move.scene?.canHold && (
-              <select className="toggle-chip" aria-label={zh ? '蓄力时长' : 'Hold duration'}
-                title={zh ? '调整长按/蓄力帧数以预览不同档位。' : 'Adjust hold/charge duration to preview different charge levels.'}
-                value={renderOpts.hold !== undefined ? String(renderOpts.hold) : (move.scene.automatic && input?.kind === 'hold' ? String(input.duration) : '0')}
-                onChange={e => onUpdateOpts({ hold: Number(e.target.value) })}>
-                {[0, 15, 45, 90, 180].map(n => <option key={n} value={String(n)}>
-                  {n ? (zh ? '蓄力 ' : 'Hold ') + n + 'f' : (zh ? '点按' : 'Tap')}
-                </option>)}
-              </select>
-            )}
+            {move.chargeWindow === null && move.scene?.canHold && (() => {
+              const presets = holdProbe?.presets ?? [0, 15, 30, 60, 120];
+              const maxHold = holdProbe?.maxHold ?? 180;
+              const holdVal = Math.min(
+                maxHold,
+                renderOpts.hold !== undefined
+                  ? renderOpts.hold
+                  : (move.scene.automatic && input?.kind === 'hold' ? input.duration : 0),
+              );
+              return (
+                <div className={`strong-charge-bar ${holdVal > 0 ? 'active' : ''}`}
+                  title={zh
+                    ? `自动检测到的技能蓄力/轮播档位（0–${maxHold}f），可点选档位或逐帧拖动预览。`
+                    : `Auto-detected skill hold/cycle stops (0–${maxHold}f). Click a stop or drag frame-by-frame.`}>
+                  <span className="strong-charge-label">{zh ? '技能蓄力' : 'Hold'}</span>
+                  <div className="strong-charge-presets">
+                    {presets.map(n => (
+                      <button
+                        key={n}
+                        type="button"
+                        className={`strong-charge-btn ${holdVal === n ? 'on' : ''}`}
+                        onClick={() => onUpdateOpts({ hold: n })}
+                      >
+                        {n === 0 ? (zh ? '点按' : 'Tap') : `${n}f`}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="range"
+                    className="strong-charge-slider"
+                    aria-label={zh ? '技能蓄力帧数' : 'Skill hold frames'}
+                    min={0}
+                    max={maxHold}
+                    step={1}
+                    value={holdVal}
+                    onChange={e => onUpdateOpts({ hold: Number(e.target.value) })}
+                  />
+                  <span className="strong-charge-val">{holdVal}f</span>
+                </div>
+              );
+            })()}
             {move.scene?.hasExtras && <select className="toggle-chip" aria-label={zh ? '显示实体' : 'Entities'}
               value={move.scene.focus ?? ''}
               onChange={e => onUpdateOpts({ focus: e.target.value === 'main' ? 'main' : e.target.value === 'extra' ? 'extra' : undefined, selectedHitboxIndex: null, hoveredHitboxIndex: null })}>
@@ -688,11 +752,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         <canvas
           ref={canvasRef}
           className={`stage-canvas ${
-            draggingDummy || draggingFloor === 'body'
+            draggingDummy || draggingWall || draggingFloor === 'body'
               ? 'grabbing-dummy'
               : draggingFloor === 'left' || draggingFloor === 'right' || hoverFloor === 'left' || hoverFloor === 'right'
                 ? 'resize-floor'
-                : hoverDummy || hoverFloor === 'body'
+                : hoverDummy || hoverWall || hoverFloor === 'body'
                   ? 'grab-dummy'
                   : ''
           }`}
@@ -704,6 +768,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             dragRef.current.mode = 'none';
             setDraggingDummy(false);
             setHoverDummy(false);
+            setDraggingWall(false);
+            setHoverWall(false);
             setDraggingFloor(null);
             setHoverFloor(null);
             setHoverInfo(null);

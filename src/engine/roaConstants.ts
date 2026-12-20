@@ -304,8 +304,14 @@ export const MISC_ROA_CONSTANTS: Record<string, number> = {
   c_gray: 0x808080,
   c_grey: 0x808080,
   c_ltgray: 0xc0c0c0,
+  c_ltgrey: 0xc0c0c0,
   c_dkgray: 0x404040,
+  c_dkgrey: 0x404040,
   c_silver: 0xc0c0c0,
+  c_navy: 0x800000,
+  c_maroon: 0x000080,
+  c_olive: 0x008080,
+  c_teal: 0x808000,
   // Hitbox effect constants
   EF_BURN: 1,
   EF_BURN_CONSUME: 2,
@@ -346,6 +352,10 @@ export const MISC_ROA_CONSTANTS: Record<string, number> = {
   fa_top: 0,
   fa_middle: 1,
   fa_bottom: 2,
+  bm_normal: 0,
+  bm_add: 1,
+  bm_max: 2,
+  bm_subtract: 3,
 };
 
 export const ALL_ROA_CONSTANTS: Record<string, number> = {

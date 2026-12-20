@@ -1,7 +1,7 @@
 {
   "name": "roa-frame-viewer",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Open-source client-side Rivals of Aether Workshop character frame data, animation, hurtbox, hitbox, and palette viewer.",
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "check:projectiles": "node scripts/projectile-baseline.mjs",
     "stress-test": "tsx scripts/stress-test-mods.ts"
   },
   "dependencies": {

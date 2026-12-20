@@ -547,11 +547,16 @@ export class GmlVM {
         const key = String(l ?? '');
         let exists = false;
         if (r === -1) {
-          exists = this.instanceVars.has(key);
+          exists = this.instanceVars.has(key) || this.lockedVars.has(key);
         } else if (r && typeof r === 'object' && '__isGlobal' in r) {
           exists = this.globalVars.has(key);
         } else if (r && typeof r === 'object' && !Array.isArray(r) && !isRoaRef(r)) {
           exists = Object.prototype.hasOwnProperty.call(r, key);
+        } else if (r !== undefined && r !== null) {
+          const inst = r === this.instanceVars.get('id') ? this.instanceVars : this.resolveInstance?.(r);
+          if (inst) {
+            exists = inst.has(key) || (inst === this.instanceVars && this.lockedVars.has(key));
+          }
         }
         return (op === 'in' ? exists : !exists) ? 1 : 0;
       }
@@ -773,13 +778,39 @@ export class GmlVM {
       return v0 + (v1 - v0) * toNum(a[2]);
     });
     // Workshop scripts often drive recovery velocity with an easing curve.
+    b.set('ease_linear', ([from, to, time, duration]) => {
+      const total = toNum(duration);
+      const t = total > 0 ? Math.max(0, Math.min(1, toNum(time) / total)) : 1;
+      return toNum(from) + (toNum(to) - toNum(from)) * t;
+    });
+    const bounceOut = (t: number): number => {
+      if (t < 1 / 2.75) return 7.5625 * t * t;
+      if (t < 2 / 2.75) {
+        const u = t - 1.5 / 2.75;
+        return 7.5625 * u * u + 0.75;
+      }
+      if (t < 2.5 / 2.75) {
+        const u = t - 2.25 / 2.75;
+        return 7.5625 * u * u + 0.9375;
+      }
+      const u = t - 2.625 / 2.75;
+      return 7.5625 * u * u + 0.984375;
+    };
     const easing: Record<string, (t: number) => number> = {
       quad: t => t * t,
+      cube: t => t ** 3,
       cubic: t => t ** 3,
       quart: t => t ** 4,
+      quint: t => t ** 5,
       sine: t => 1 - Math.cos(t * Math.PI / 2),
       expo: t => t === 0 ? 0 : 2 ** (10 * (t - 1)),
       circ: t => 1 - Math.sqrt(Math.max(0, 1 - t * t)),
+      back: t => {
+        const s = 1.70158;
+        return t * t * ((s + 1) * t - s);
+      },
+      bounce: t => 1 - bounceOut(1 - t),
+      elastic: t => (t === 0 || t === 1 ? t : -(2 ** (10 * (t - 1))) * Math.sin(((t - 1.075) * 2 * Math.PI) / 0.3)),
     };
     for (const [name, curve] of Object.entries(easing)) {
       for (const mode of ['In', 'Out', 'InOut']) {
@@ -849,8 +880,37 @@ export class GmlVM {
       const bl = Math.max(0, Math.min(255, Math.round(toNum(a[2]))));
       return r | (g << 8) | (bl << 16);
     };
+    const makeHsv = (a: GmlValue[]) => {
+      const h = ((((toNum(a[0]) % 256) + 256) % 256) / 256) * 6;
+      const s = Math.max(0, Math.min(1, toNum(a[1]) / 255));
+      const v = Math.max(0, Math.min(1, toNum(a[2]) / 255));
+      const c = v * s;
+      const x = c * (1 - Math.abs((h % 2) - 1));
+      const m = v - c;
+      let r = 0, g = 0, bl = 0;
+      if (h < 1) { r = c; g = x; }
+      else if (h < 2) { r = x; g = c; }
+      else if (h < 3) { g = c; bl = x; }
+      else if (h < 4) { g = x; bl = c; }
+      else if (h < 5) { r = x; bl = c; }
+      else { r = c; bl = x; }
+      return Math.round((r + m) * 255) | (Math.round((g + m) * 255) << 8) | (Math.round((bl + m) * 255) << 16);
+    };
+    const mergeCol = (a: GmlValue[]) => {
+      const c1 = Math.trunc(toNum(a[0]));
+      const c2 = Math.trunc(toNum(a[1]));
+      const t = Math.max(0, Math.min(1, toNum(a[2])));
+      const r = Math.round((c1 & 0xff) + ((c2 & 0xff) - (c1 & 0xff)) * t);
+      const g = Math.round(((c1 >> 8) & 0xff) + (((c2 >> 8) & 0xff) - ((c1 >> 8) & 0xff)) * t);
+      const bl = Math.round(((c1 >> 16) & 0xff) + (((c2 >> 16) & 0xff) - ((c1 >> 16) & 0xff)) * t);
+      return r | (g << 8) | (bl << 16);
+    };
     b.set('make_color_rgb', makeRgb);
     b.set('make_colour_rgb', makeRgb);
+    b.set('make_color_hsv', makeHsv);
+    b.set('make_colour_hsv', makeHsv);
+    b.set('merge_color', mergeCol);
+    b.set('merge_colour', mergeCol);
     b.set('color_get_red', (a) => Math.trunc(toNum(a[0])) & 0xff);
     b.set('colour_get_red', (a) => Math.trunc(toNum(a[0])) & 0xff);
     b.set('color_get_green', (a) => (Math.trunc(toNum(a[0])) >> 8) & 0xff);
@@ -1009,31 +1069,126 @@ export class GmlVM {
       return 0;
     });
 
+    const getGrid = (ref: GmlValue) =>
+      isRoaRef(ref) && ref.id !== undefined ? this.dsGrids.get(ref.id) : undefined;
     b.set('ds_grid_create', (a) => {
       const id = this.nextDsId++;
       const w = Math.max(0, Math.min(2000, Math.trunc(toNum(a[0]))));
       const h = Math.max(0, Math.min(2000, Math.trunc(toNum(a[1]))));
-      this.reserve(w*h);
+      this.reserve(w * h);
       this.dsGrids.set(id, { w, h, data: new Array<GmlValue>(w * h).fill(0) });
       return { __roaRef: 'ds_grid', name: `ds_grid_${id}`, id };
     });
-
-    // Reflection & script_execute
-    b.set('variable_instance_exists', (a) => {
-      const key = String(a[1] ?? '');
-      return this.lockedVars.has(key) || this.instanceVars.has(key) ? 1 : 0;
+    b.set('ds_grid_get', (a) => {
+      const g = getGrid(a[0]);
+      if (!g) return 0;
+      const gx = Math.trunc(toNum(a[1], -1));
+      const gy = Math.trunc(toNum(a[2], -1));
+      if (gx < 0 || gx >= g.w || gy < 0 || gy >= g.h) return 0;
+      return g.data[gy * g.w + gx] ?? 0;
     });
-    b.set('variable_instance_get', (a) => {
-      const key = String(a[1] ?? '');
-      if (this.lockedVars.has(key)) return this.lockedVars.get(key) ?? 0;
-      return this.instanceVars.get(key) ?? 0;
-    });
-    b.set('variable_instance_set', (a) => {
-      const key = String(a[1] ?? '');
-      if (!this.lockedVars.has(key)) {
-        this.instanceVars.set(key, a[2]);
+    b.set('ds_grid_set', (a) => {
+      const g = getGrid(a[0]);
+      if (!g) return 0;
+      const gx = Math.trunc(toNum(a[1], -1));
+      const gy = Math.trunc(toNum(a[2], -1));
+      if (gx >= 0 && gx < g.w && gy >= 0 && gy < g.h) {
+        g.data[gy * g.w + gx] = a[3] ?? 0;
       }
       return 0;
+    });
+    b.set('ds_grid_add', (a) => {
+      const g = getGrid(a[0]);
+      if (!g) return 0;
+      const gx = Math.trunc(toNum(a[1], -1));
+      const gy = Math.trunc(toNum(a[2], -1));
+      if (gx >= 0 && gx < g.w && gy >= 0 && gy < g.h) {
+        const idx = gy * g.w + gx;
+        const cur = g.data[idx];
+        g.data[idx] = typeof cur === 'string' || typeof a[3] === 'string'
+          ? String(cur ?? '') + String(a[3] ?? '')
+          : toNum(cur) + toNum(a[3]);
+      }
+      return 0;
+    });
+    b.set('ds_grid_clear', (a) => {
+      const g = getGrid(a[0]);
+      if (g) g.data.fill(a[1] ?? 0);
+      return 0;
+    });
+    b.set('ds_grid_width', (a) => getGrid(a[0])?.w ?? 0);
+    b.set('ds_grid_height', (a) => getGrid(a[0])?.h ?? 0);
+    b.set('ds_grid_resize', (a) => {
+      const g = getGrid(a[0]);
+      if (!g) return 0;
+      const nw = Math.max(0, Math.min(2000, Math.trunc(toNum(a[1]))));
+      const nh = Math.max(0, Math.min(2000, Math.trunc(toNum(a[2]))));
+      this.reserve(nw * nh);
+      const next = new Array<GmlValue>(nw * nh).fill(0);
+      const cw = Math.min(g.w, nw);
+      const ch = Math.min(g.h, nh);
+      for (let y = 0; y < ch; y++) {
+        for (let x = 0; x < cw; x++) next[y * nw + x] = g.data[y * g.w + x];
+      }
+      g.w = nw;
+      g.h = nh;
+      g.data = next;
+      return 0;
+    });
+    b.set('ds_grid_destroy', (a) => {
+      const ref = a[0];
+      if (isRoaRef(ref) && ref.id !== undefined) this.dsGrids.delete(ref.id);
+      return 0;
+    });
+
+    // Reflection & script_execute
+    const isPlainStruct = (v: GmlValue): v is Record<string, GmlValue> =>
+      typeof v === 'object' && v !== null && !Array.isArray(v) && !isRoaRef(v);
+    const resolveVarTarget = (target: GmlValue): { map?: Map<string, GmlValue>; struct?: Record<string, GmlValue>; isSelf: boolean } => {
+      if (isPlainStruct(target)) return { struct: target, isSelf: false };
+      if (target === undefined || target === null || target === this.instanceVars.get('id')) {
+        return { map: this.instanceVars, isSelf: true };
+      }
+      const inst = this.resolveInstance?.(target);
+      if (inst) return { map: inst, isSelf: inst === this.instanceVars };
+      return { map: this.instanceVars, isSelf: true };
+    };
+    const varExists = (a: GmlValue[]) => {
+      const key = String(a[1] ?? '');
+      const t = resolveVarTarget(a[0]);
+      if (t.struct) return Object.prototype.hasOwnProperty.call(t.struct, key) ? 1 : 0;
+      if (t.isSelf && this.lockedVars.has(key)) return 1;
+      return t.map?.has(key) ? 1 : 0;
+    };
+    const varGet = (a: GmlValue[]) => {
+      const key = String(a[1] ?? '');
+      const t = resolveVarTarget(a[0]);
+      if (t.struct) return t.struct[key] ?? 0;
+      if (t.isSelf && this.lockedVars.has(key)) return this.lockedVars.get(key) ?? 0;
+      return t.map?.get(key) ?? 0;
+    };
+    const varSet = (a: GmlValue[]) => {
+      const key = String(a[1] ?? '');
+      const t = resolveVarTarget(a[0]);
+      if (t.struct) {
+        t.struct[key] = a[2];
+        return 0;
+      }
+      if (!(t.isSelf && this.lockedVars.has(key))) {
+        t.map?.set(key, a[2]);
+      }
+      return 0;
+    };
+    b.set('variable_instance_exists', varExists);
+    b.set('variable_instance_get', varGet);
+    b.set('variable_instance_set', varSet);
+    b.set('variable_struct_exists', varExists);
+    b.set('variable_struct_get', varGet);
+    b.set('variable_struct_set', varSet);
+    b.set('variable_struct_get_names', (a) => {
+      const target = a[0];
+      if (isPlainStruct(target)) return Object.keys(target);
+      return [];
     });
     b.set('script_execute', (a) => {
       if (!a.length) return 0;

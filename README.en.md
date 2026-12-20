@@ -20,7 +20,7 @@ An open-source, 100% client-side **Rivals of Aether (ROA) Workshop** character f
 - Your local mods are still parsed **100% locally in your browser** — nothing is ever uploaded.
 
 ### Option 2: Offline Single-File HTML (No Internet, No Node.js, No Server)
-1. Go to the [**Releases**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases) page and download **[`ROA-Frame-Viewer-v1.4.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.4.0.zip)** (~318 KB, containing `ROA-Frame-Viewer.html` and a quick-start `使用说明.txt`).
+1. Go to the [**Releases**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases) page and download the latest offline bundle **[`ROA-Frame-Viewer-v1.5.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.5.0.zip)** (containing `ROA-Frame-Viewer.html` and a quick-start `使用说明.txt`).
 2. Unzip and **double-click `ROA-Frame-Viewer.html`** to open it directly in Edge, Chrome, or Firefox.
 3. Click **Open Folder** or drag & drop your local ROA character folder / `.zip` onto the window.
 
@@ -114,17 +114,20 @@ npm run build:offline  # Build standalone double-click dist-offline/ROA-Frame-Vi
 ### Stage Toolbar Controls
 | Toggle | Meaning |
 | --- | --- |
+| **Script Sim** | Runs the frame-by-frame GML simulator (including auto follow-up, dynamic projectiles, articles, and base-game VFX); turn off to inspect raw static frame data. |
+| **Ground On / Off** | Controls both floor collision and grounded/aerial start (Ground On = grounded start with floor; Ground Off = aerial start without floor; defaults to Off for aerials and On for ground moves). |
+| **Hold / Charge** | Shown on demand when a move reads held inputs or has a charge window (Tap / 15f / 45f / 90f / 180f). |
 | **Sprite** | Show / hide the character sprite layer. |
 | **Hitboxes** | Show / hide active melee & projectile attack hitboxes. |
 | **Hurtbox** | Show / hide the character's translucent hurtbox mask (always drawn at 1× world scale). |
 | **KB Angle** | Show / hide knockback angle arrows on hitboxes. Solid white = fixed angle; dashed gold at 45° = **Sakurai angle (`361°`)**. |
 | **Projectiles** | Show / hide projectile flight trajectory curves (with 5-frame tick dots) and projectile sprites. |
 | **Ruler Grid** | Show / hide the 20px minor / 50px major coordinate grid and `(0, 0)` foot-origin crosshair. |
-| **Sim Motion** | Simulate window horizontal/vertical velocity displacement (`AG_WINDOW_HSPEED` / `VSPEED`). |
+| **Sim Motion** | Simulate window horizontal/vertical velocity displacement (`AG_WINDOW_HSPEED` / `VSPEED`), gravity, and friction. |
 | **Flip** | Horizontally mirror the character & hitboxes to face left. |
 | **Whiff (1.5×)** | Switch timeline & duration preview between **Hit** and **Whiff** (multiplies windows with `AG_WINDOW_HAS_WHIFFLAG` by `ceil(length × 1.5)`). |
 | **Air / Alt Sprite** | Automatically appears when a move defines `AG_AIR_SPRITE` / `AG_HURTBOX_AIR_SPRITE` or dynamically swaps `AG_SPRITE` in `set_attack.gml` / `attack_update.gml` / `animation.gml`, switching sprite + paired hurtbox layers (and carrying into GIF exports). |
-| **Dummy** | Toggle a vector scale-reference dummy (official RoA hurtbox sizes: Zetterburn `42×59`, Ori, Orcane, Kragg, Etalus) with Idle/Crouch pose, overlap `(0,0)` size comparison, direct canvas dragging, and live `HIT!` collision detection. |
+| **Dummy** | Toggle an interactive hit dummy (official RoA hurtbox sizes: Zetterburn `42×59`, Ori, Orcane, Kragg, Etalus) with Idle/Crouch pose, `(0,0)` overlap comparison, and direct canvas dragging; in Script Sim mode, dragging it into hitboxes triggers `hit_player.gml`, hit follow-ups, and base-game hit VFX. |
 
 ### Timeline Phase Colors
 | Color | Phase | Meaning |
@@ -164,17 +167,19 @@ npm run build:offline  # Build standalone double-click dist-offline/ROA-Frame-Vi
 
 ---
 
-## Architecture & Tech Stack
+## Architecture & Developer Docs
 
 - **Frontend**: Vite + TypeScript + React 19 + HTML5 Canvas 2D
-- **Engine**: Custom lightweight GML subset lexer/parser/VM (`src/engine/gml/`) with step-limit infinite-loop protection, battle-tested read-only against 800+ community Workshop characters (0 crashes, 98%+ attack extraction yield)
+- **Engine**: Custom lightweight GML subset lexer/parser/VM (`src/engine/gml/`) and modular frame-by-frame simulator (`src/engine/sim/`) with step-limit infinite-loop protection, battle-tested read-only against 800+ community Workshop characters (0 crashes, 98%+ attack extraction yield)
 - **Client-side codecs**: `fflate` (ZIP), `upng-js` (oversized >8192px PNG strip repacking), `gifenc` (animated GIF export), `IndexedDB` (persistent local favorite caching)
+- **Docs**: [Roadmap](docs/ROADMAP.md) · [Simulation Architecture](docs/DYNAMIC_PREVIEW_DESIGN.md) · [Backlog](docs/BACKLOG.md) · [Projectile Baseline](docs/baselines/README.md) · [Verification Log](docs/VERIFICATION_LOG.md)
 
-### Optional Local Stress-Test CLI
-Run the parser read-only against any local Workshop directory:
+### Local Verification Commands
 
 ```bash
-npm run stress-test -- --dir "<SteamLibrary>/steamapps/workshop/content/383980"
+npm test                                                                     # Run unit tests
+npm run check:projectiles                                                    # Run local projectile regression baseline
+npm run stress-test -- --dir "<SteamLibrary>/steamapps/workshop/content/383980"  # Read-only parser stress test
 ```
 
 ---

@@ -16,7 +16,7 @@
 ## 快速开始
 
 ### 方式一：单文件离线版
-1. 打开本仓库右侧 [**Releases 发布页**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases)，下载离线包 **[`ROA-Frame-Viewer-v1.4.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.4.0.zip)**（约 318 KB，解压后双击 `ROA-Frame-Viewer.html` 即可离线使用，附带简短 `使用说明.txt`）。
+1. 打开本仓库右侧 [**Releases 发布页**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases)，下载最新离线包 **[`ROA-Frame-Viewer-v1.5.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.5.0.zip)**（解压后双击 `ROA-Frame-Viewer.html` 即可离线使用，附带简短 `使用说明.txt`）。
 
 ### 方式二：在线网页版
 - 直接打开网址即可使用：**https://cuifa01.github.io/ROA-Frame-Viewer/**
@@ -104,17 +104,20 @@
 ### 三、舞台工具栏开关
 | 按钮 | 含义说明 |
 | --- | --- |
+| **脚本模拟** | 开启后逐帧运行 GML 动态脚本（含自动追击、动态弹体、召唤物与基础 VFX 特效）；关闭即可对照原始静态帧数据。 |
+| **地面开 / 地面关** | 统一控制地板碰撞与起手状态（地面开 = 地面起手有地板；地面关 = 空中起手无地板，空招默认关、地招默认开）。 |
+| **蓄力时长** | 仅在招式读取长按输入或含蓄力窗口时按需显示（支持点按 / 15f / 45f / 90f / 180f）。 |
 | **角色贴图** | 显示 / 隐藏角色动作贴图。 |
 | **攻击框** | 显示 / 隐藏当前帧生效的近战与弹道攻击判定框（Hitbox）。 |
 | **受击框** | 显示 / 隐藏角色半透明受击框（Hurtbox，遵循 ROA 规则固定按 1× 世界坐标显示）。 |
 | **击飞角** | 显示 / 隐藏判定框上的击飞方向箭头。实线白色 = 固定角度；虚线金色 45° = **樱井角（`361°`）**。 |
 | **弹道** | 显示 / 隐藏飞行道具轨迹虚线（每 5 帧带刻度点）及弹体贴图。 |
 | **像素标尺** | 显示 / 隐藏 20px 细网格、50px 主标尺刻度及绿色 `(0, 0)` 脚底原点十字线。 |
-| **位移模拟** | 按窗口速度（`AG_WINDOW_HSPEED` / `VSPEED`）模拟出招时的角色位移。 |
+| **位移模拟** | 按窗口速度（`AG_WINDOW_HSPEED` / `VSPEED`）、重力与摩擦模拟出招时的角色位移。 |
 | **翻转** | 水平镜像翻转角色与判定框（面向左侧预览）。 |
 | **挥空帧 (1.5×)** | 切换「命中」与「挥空」时间轴：开启后，带 `AG_WINDOW_HAS_WHIFFLAG` 的窗口自动按 `ceil(时长 × 1.5)` 延长。 |
 | **空中贴图 / 贴图变体** | 当招式定义了 `AG_AIR_SPRITE` / `AG_HURTBOX_AIR_SPRITE`，或在 `set_attack.gml` / `attack_update.gml` / `animation.gml` 中动态切换了备选贴图时自动出现，一键切换地面/空中或脚本备选贴图与配对受击框。 |
-| **稻草人** | 开关参考体型稻草人（纯矢量绘制，内置艾泽坦 Zetterburn `42×59`、奥日 Ori、奥卡恩 Orcane、克拉格 Kragg、埃塔鲁斯 Etalus 5 种官方标准受击框尺寸），支持站立/下蹲切换、叠放 `(0,0)` 比对身高体宽、画布直接拖拽移动与实时 `HIT!` 命中高亮。 |
+| **稻草人** | 开关受击参考木桩（内置艾泽坦 Zetterburn `42×59`、奥日 Ori、奥卡恩 Orcane、克拉格 Kragg、埃塔鲁斯 Etalus 5 种官方标准受击框尺寸），支持站立/下蹲切换、叠放 `(0,0)` 比对与画布直接拖拽；在脚本模拟下拖入判定范围可实时触发命中回调（`hit_player.gml`）、命中派生与原版基础命中 VFX。 |
 
 ### 四、底部时间轴色块含义
 | 颜色 | 阶段 | 含义说明 |
@@ -154,16 +157,19 @@
 
 ---
 
-## 技术架构与本地压测
+## 技术架构与开发文档
 
 - **前端技术栈**：Vite + TypeScript + React 19 + HTML5 Canvas 2D
-- **GML 解析引擎**：内置轻量 GML 子集词法/语法/虚拟机执行器（`src/engine/gml/`），带防死循环步数保护，已在 800+ 社区创意工坊角色上完成只读压力测试（0 崩溃、98%+ 招式提取率）
+- **GML 解析与模拟引擎**：内置轻量 GML 子集词法/语法/虚拟机（`src/engine/gml/`）与模块化逐帧模拟器（`src/engine/sim/`），带防死循环步数保护，已在 800+ 社区创意工坊角色上完成只读压力测试（0 崩溃、98%+ 招式提取率）
 - **纯本地编解码**：`fflate`（ZIP 解压）、`upng-js`（超宽 >8192px 序列图自动切片）、`gifenc`（动图 GIF 导出）、`IndexedDB`（本地收藏持久化缓存）
+- **研发文档索引**：[路线图](docs/ROADMAP.md) · [模拟引擎架构](docs/DYNAMIC_PREVIEW_DESIGN.md) · [待修复问题](docs/BACKLOG.md) · [弹体回归基线](docs/baselines/README.md) · [历史验证归档](docs/VERIFICATION_LOG.md)
 
-开发者可用以下命令对本地创意工坊目录跑只读解析压测：
+开发者常用本地校验命令：
 
 ```bash
-npm run stress-test -- --dir "<SteamLibrary>/steamapps/workshop/content/383980"
+npm test                                                                     # 运行单元测试
+npm run check:projectiles                                                    # 运行本地弹体回归基线检测
+npm run stress-test -- --dir "<SteamLibrary>/steamapps/workshop/content/383980"  # 全工坊只读解析压测
 ```
 
 ---

@@ -1,0 +1,1323 @@
+{
+  "sources": {
+    "2802424939": {
+      "name": "Sakuya Izayoi",
+      "fingerprint": "ab0bbd0eaa18cdef1d577ac4692b6b0521d05f5984d8f70913dc9c50664318ef"
+    },
+    "2811386719": {
+      "name": "Wally",
+      "fingerprint": "763e237000a14d35dfb1c98cfd52886cc63de1da4d16b3bcf5ca7b6dddca82fd"
+    },
+    "2940069199": {
+      "name": "Hoshimachi Suisei",
+      "fingerprint": "d5e549107ad1a6de07a721a5b0161438a9578463f894a72711012e8f055e81e0"
+    },
+    "3232004081": {
+      "name": "Roland",
+      "fingerprint": "fceede52dc6d3444fe0bee014337758544d5311b7597d1b55a90b07f3578fe86"
+    }
+  },
+  "cases": {
+    "2802424939/dspecial/solo": {
+      "action": 31,
+      "duration": 151,
+      "limited": true,
+      "shots": [
+        {
+          "box": 1,
+          "sprite": null,
+          "enemy": 0,
+          "start": 21,
+          "end": 24,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            0,
+            -118.22499999999998
+          ]
+        }
+      ],
+      "sprites": {
+        "article/stopwatch_field": {
+          "first": 12,
+          "last": 151,
+          "draws": 140
+        },
+        "article/offscreen_stopwatch": {
+          "first": 12,
+          "last": 151,
+          "draws": 140
+        },
+        "article/stopwatch": {
+          "first": 12,
+          "last": 151,
+          "draws": 140
+        }
+      },
+      "hashes": {
+        "motion": "fb8a7c998a9bffc395420e03",
+        "collision": "d9237d4c12e4746896f5823a",
+        "projectile": "6bea337c15f8389a89b758fe",
+        "draw": "c973bef70b2a1b66f1c1a1a3"
+      }
+    },
+    "2802424939/dspecial/solo/floor=false": {
+      "action": 31,
+      "duration": 151,
+      "limited": true,
+      "shots": [
+        {
+          "box": 1,
+          "sprite": null,
+          "enemy": 0,
+          "start": 21,
+          "end": 24,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            0,
+            -118.22499999999998
+          ]
+        }
+      ],
+      "sprites": {
+        "article/stopwatch_field": {
+          "first": 12,
+          "last": 151,
+          "draws": 140
+        },
+        "article/offscreen_stopwatch": {
+          "first": 12,
+          "last": 151,
+          "draws": 140
+        },
+        "article/stopwatch": {
+          "first": 12,
+          "last": 151,
+          "draws": 140
+        }
+      },
+      "hashes": {
+        "motion": "fb8a7c998a9bffc395420e03",
+        "collision": "d9237d4c12e4746896f5823a",
+        "projectile": "6bea337c15f8389a89b758fe",
+        "draw": "c973bef70b2a1b66f1c1a1a3"
+      }
+    },
+    "2811386719/dstrong/solo": {
+      "action": 41,
+      "duration": 41,
+      "limited": false,
+      "shots": [],
+      "sprites": {
+        "draw/jet": {
+          "first": 1,
+          "last": 41,
+          "draws": 41
+        },
+        "draw/dstrong_static_overlay": {
+          "first": 1,
+          "last": 41,
+          "draws": 41
+        }
+      },
+      "hashes": {
+        "motion": "c911e951ea1476a3cef53d9b",
+        "collision": "0ff19ba30513c7defdcb91e0",
+        "projectile": "4f53cda18c2baa0c0354bb5f",
+        "draw": "c3bd241b807af23c2ac68a2f"
+      }
+    },
+    "2811386719/dstrong/solo/strongCharge=60": {
+      "action": 101,
+      "duration": 101,
+      "limited": false,
+      "shots": [],
+      "sprites": {
+        "draw/jet": {
+          "first": 1,
+          "last": 101,
+          "draws": 101
+        },
+        "draw/dstrong_static_overlay": {
+          "first": 1,
+          "last": 101,
+          "draws": 101
+        }
+      },
+      "hashes": {
+        "motion": "55431e93132028926b8d0d48",
+        "collision": "2e222be803b9fbf408354b4a",
+        "projectile": "4f53cda18c2baa0c0354bb5f",
+        "draw": "9bbcd0e446b16cdc8096dc25"
+      }
+    },
+    "2940069199/nspecial/solo": {
+      "action": 29,
+      "duration": 149,
+      "limited": true,
+      "shots": [],
+      "sprites": {
+        "article/comet_spawn": {
+          "first": 11,
+          "last": 29,
+          "draws": 19
+        },
+        "article/offscreen_comet": {
+          "first": 11,
+          "last": 149,
+          "draws": 139
+        },
+        "fx/vfx_medium_bling": {
+          "first": 11,
+          "last": 149,
+          "draws": 195
+        },
+        "fx/vfx_small_bling": {
+          "first": 11,
+          "last": 149,
+          "draws": 305
+        },
+        "article/comet_idle": {
+          "first": 30,
+          "last": 149,
+          "draws": 120
+        }
+      },
+      "hashes": {
+        "motion": "10bf28c8a358c4e74c6da8b9",
+        "collision": "d2c5b6721308c7c05abacde3",
+        "projectile": "4f53cda18c2baa0c0354bb5f",
+        "draw": "5f6d6c02984a8ab381aeec4f"
+      }
+    },
+    "2940069199/nspecial/solo/hold=90": {
+      "action": 29,
+      "duration": 149,
+      "limited": true,
+      "shots": [],
+      "sprites": {
+        "article/comet_spawn": {
+          "first": 11,
+          "last": 29,
+          "draws": 19
+        },
+        "article/offscreen_comet": {
+          "first": 11,
+          "last": 149,
+          "draws": 139
+        },
+        "fx/vfx_medium_bling": {
+          "first": 11,
+          "last": 149,
+          "draws": 195
+        },
+        "fx/vfx_small_bling": {
+          "first": 11,
+          "last": 149,
+          "draws": 305
+        },
+        "article/comet_idle": {
+          "first": 30,
+          "last": 149,
+          "draws": 120
+        }
+      },
+      "hashes": {
+        "motion": "10bf28c8a358c4e74c6da8b9",
+        "collision": "d2c5b6721308c7c05abacde3",
+        "projectile": "4f53cda18c2baa0c0354bb5f",
+        "draw": "5f6d6c02984a8ab381aeec4f"
+      }
+    },
+    "2940069199/nspecial/solo/floor=false": {
+      "action": 29,
+      "duration": 149,
+      "limited": true,
+      "shots": [],
+      "sprites": {
+        "article/comet_spawn": {
+          "first": 11,
+          "last": 29,
+          "draws": 19
+        },
+        "article/offscreen_comet": {
+          "first": 11,
+          "last": 149,
+          "draws": 139
+        },
+        "fx/vfx_medium_bling": {
+          "first": 11,
+          "last": 149,
+          "draws": 195
+        },
+        "fx/vfx_small_bling": {
+          "first": 11,
+          "last": 149,
+          "draws": 305
+        },
+        "article/comet_idle": {
+          "first": 30,
+          "last": 149,
+          "draws": 120
+        }
+      },
+      "hashes": {
+        "motion": "c20edf18bf07b1d25cd35627",
+        "collision": "d2c5b6721308c7c05abacde3",
+        "projectile": "4f53cda18c2baa0c0354bb5f",
+        "draw": "5f6d6c02984a8ab381aeec4f"
+      }
+    },
+    "2940069199/dspecial/solo/hold=0": {
+      "action": 50,
+      "duration": 117,
+      "limited": false,
+      "shots": [
+        {
+          "box": 2,
+          "sprite": "tetrinos2",
+          "enemy": 0,
+          "start": 27,
+          "end": 106,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            0
+          ]
+        },
+        {
+          "box": 2,
+          "sprite": "tetrinos2",
+          "enemy": 0,
+          "start": 38,
+          "end": 117,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            0
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 37,
+          "draws": 31
+        }
+      },
+      "hashes": {
+        "motion": "d7290e6038cfe7cf348b46dc",
+        "collision": "111bf49279505aa2c302eb9c",
+        "projectile": "22891aea0c13557145ef1928",
+        "draw": "78d9ead6ce5e42ad41face4d"
+      }
+    },
+    "2940069199/dspecial/solo/hold=15": {
+      "action": 50,
+      "duration": 117,
+      "limited": false,
+      "shots": [
+        {
+          "box": 2,
+          "sprite": "tetrinos2",
+          "enemy": 0,
+          "start": 27,
+          "end": 106,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            0
+          ]
+        },
+        {
+          "box": 2,
+          "sprite": "tetrinos2",
+          "enemy": 0,
+          "start": 38,
+          "end": 117,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            0
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 37,
+          "draws": 31
+        }
+      },
+      "hashes": {
+        "motion": "d7290e6038cfe7cf348b46dc",
+        "collision": "111bf49279505aa2c302eb9c",
+        "projectile": "22891aea0c13557145ef1928",
+        "draw": "78d9ead6ce5e42ad41face4d"
+      }
+    },
+    "2940069199/dspecial/solo/hold=26": {
+      "action": 50,
+      "duration": 117,
+      "limited": false,
+      "shots": [
+        {
+          "box": 2,
+          "sprite": "tetrinos2",
+          "enemy": 0,
+          "start": 27,
+          "end": 106,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            0
+          ]
+        },
+        {
+          "box": 2,
+          "sprite": "tetrinos2",
+          "enemy": 0,
+          "start": 38,
+          "end": 117,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            0
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 37,
+          "draws": 31
+        }
+      },
+      "hashes": {
+        "motion": "d7290e6038cfe7cf348b46dc",
+        "collision": "111bf49279505aa2c302eb9c",
+        "projectile": "22891aea0c13557145ef1928",
+        "draw": "78d9ead6ce5e42ad41face4d"
+      }
+    },
+    "2940069199/dspecial/solo/hold=27": {
+      "action": 70,
+      "duration": 137,
+      "limited": false,
+      "shots": [
+        {
+          "box": 3,
+          "sprite": "tetrinos3",
+          "enemy": 0,
+          "start": 47,
+          "end": 126,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            -232
+          ]
+        },
+        {
+          "box": 3,
+          "sprite": "tetrinos3",
+          "enemy": 0,
+          "start": 58,
+          "end": 137,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            -232
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 57,
+          "draws": 51
+        }
+      },
+      "hashes": {
+        "motion": "3f97da803b0961617f6fec2f",
+        "collision": "c926eeb6088d8451e320e0d6",
+        "projectile": "77a9d2f422248e9e90c079b1",
+        "draw": "fe9a8c72f7d3407e70394e14"
+      }
+    },
+    "2940069199/dspecial/solo/hold=45": {
+      "action": 70,
+      "duration": 137,
+      "limited": false,
+      "shots": [
+        {
+          "box": 3,
+          "sprite": "tetrinos3",
+          "enemy": 0,
+          "start": 47,
+          "end": 126,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            -232
+          ]
+        },
+        {
+          "box": 3,
+          "sprite": "tetrinos3",
+          "enemy": 0,
+          "start": 58,
+          "end": 137,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            -232
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 57,
+          "draws": 51
+        }
+      },
+      "hashes": {
+        "motion": "3f97da803b0961617f6fec2f",
+        "collision": "c926eeb6088d8451e320e0d6",
+        "projectile": "77a9d2f422248e9e90c079b1",
+        "draw": "fe9a8c72f7d3407e70394e14"
+      }
+    },
+    "2940069199/dspecial/solo/hold=46": {
+      "action": 70,
+      "duration": 137,
+      "limited": false,
+      "shots": [
+        {
+          "box": 3,
+          "sprite": "tetrinos3",
+          "enemy": 0,
+          "start": 47,
+          "end": 126,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            -232
+          ]
+        },
+        {
+          "box": 3,
+          "sprite": "tetrinos3",
+          "enemy": 0,
+          "start": 58,
+          "end": 137,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            -232
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 57,
+          "draws": 51
+        }
+      },
+      "hashes": {
+        "motion": "3f97da803b0961617f6fec2f",
+        "collision": "c926eeb6088d8451e320e0d6",
+        "projectile": "77a9d2f422248e9e90c079b1",
+        "draw": "fe9a8c72f7d3407e70394e14"
+      }
+    },
+    "2940069199/dspecial/solo/hold=47": {
+      "action": 90,
+      "duration": 146,
+      "limited": false,
+      "shots": [
+        {
+          "box": 4,
+          "sprite": "tetrinos4",
+          "enemy": 0,
+          "start": 67,
+          "end": 135,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            652,
+            -40
+          ]
+        },
+        {
+          "box": 4,
+          "sprite": "tetrinos4",
+          "enemy": 0,
+          "start": 78,
+          "end": 146,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            652,
+            -40
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 77,
+          "draws": 71
+        }
+      },
+      "hashes": {
+        "motion": "5ba650aa1e7924250d7833e9",
+        "collision": "b7eeaf257bc5b6f58a351f05",
+        "projectile": "a45386d736f3b9ee6bbbb21e",
+        "draw": "2d47c67fe273d560959dcdcb"
+      }
+    },
+    "2940069199/dspecial/solo/hold=66": {
+      "action": 90,
+      "duration": 146,
+      "limited": false,
+      "shots": [
+        {
+          "box": 4,
+          "sprite": "tetrinos4",
+          "enemy": 0,
+          "start": 67,
+          "end": 135,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            652,
+            -40
+          ]
+        },
+        {
+          "box": 4,
+          "sprite": "tetrinos4",
+          "enemy": 0,
+          "start": 78,
+          "end": 146,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            652,
+            -40
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 77,
+          "draws": 71
+        }
+      },
+      "hashes": {
+        "motion": "5ba650aa1e7924250d7833e9",
+        "collision": "b7eeaf257bc5b6f58a351f05",
+        "projectile": "a45386d736f3b9ee6bbbb21e",
+        "draw": "2d47c67fe273d560959dcdcb"
+      }
+    },
+    "2940069199/dspecial/solo/hold=67": {
+      "action": 110,
+      "duration": 166,
+      "limited": false,
+      "shots": [
+        {
+          "box": 5,
+          "sprite": "tetrinos5",
+          "enemy": 0,
+          "start": 87,
+          "end": 155,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            652,
+            -40
+          ]
+        },
+        {
+          "box": 5,
+          "sprite": "tetrinos5",
+          "enemy": 0,
+          "start": 98,
+          "end": 166,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            652,
+            -40
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 97,
+          "draws": 91
+        }
+      },
+      "hashes": {
+        "motion": "8ad883bf43ccdc0143d03d26",
+        "collision": "df63c679b577a4eea6241b46",
+        "projectile": "9dd170daa37ae85c882bb093",
+        "draw": "6b5840aa338b56341fddfd2f"
+      }
+    },
+    "2940069199/dspecial/solo/hold=86": {
+      "action": 110,
+      "duration": 166,
+      "limited": false,
+      "shots": [
+        {
+          "box": 5,
+          "sprite": "tetrinos5",
+          "enemy": 0,
+          "start": 87,
+          "end": 155,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            652,
+            -40
+          ]
+        },
+        {
+          "box": 5,
+          "sprite": "tetrinos5",
+          "enemy": 0,
+          "start": 98,
+          "end": 166,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            652,
+            -40
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 97,
+          "draws": 91
+        }
+      },
+      "hashes": {
+        "motion": "8ad883bf43ccdc0143d03d26",
+        "collision": "df63c679b577a4eea6241b46",
+        "projectile": "9dd170daa37ae85c882bb093",
+        "draw": "6b5840aa338b56341fddfd2f"
+      }
+    },
+    "2940069199/dspecial/solo/hold=87": {
+      "action": 130,
+      "duration": 192,
+      "limited": false,
+      "shots": [
+        {
+          "box": 6,
+          "sprite": "tetrinos7",
+          "enemy": 0,
+          "start": 107,
+          "end": 181,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            124,
+            -40
+          ]
+        },
+        {
+          "box": 6,
+          "sprite": "tetrinos7",
+          "enemy": 0,
+          "start": 118,
+          "end": 192,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            124,
+            -40
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 117,
+          "draws": 111
+        }
+      },
+      "hashes": {
+        "motion": "0f1fb8a57d26d938df3292e7",
+        "collision": "c2b7d4469b52429ae7559b75",
+        "projectile": "3955732079db59ff8cfb0cdf",
+        "draw": "7ee5d9da1b08484a368c3ab2"
+      }
+    },
+    "2940069199/dspecial/solo/hold=90": {
+      "action": 130,
+      "duration": 192,
+      "limited": false,
+      "shots": [
+        {
+          "box": 6,
+          "sprite": "tetrinos7",
+          "enemy": 0,
+          "start": 107,
+          "end": 181,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            124,
+            -40
+          ]
+        },
+        {
+          "box": 6,
+          "sprite": "tetrinos7",
+          "enemy": 0,
+          "start": 118,
+          "end": 192,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            124,
+            -40
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 117,
+          "draws": 111
+        }
+      },
+      "hashes": {
+        "motion": "0f1fb8a57d26d938df3292e7",
+        "collision": "c2b7d4469b52429ae7559b75",
+        "projectile": "3955732079db59ff8cfb0cdf",
+        "draw": "7ee5d9da1b08484a368c3ab2"
+      }
+    },
+    "2940069199/dspecial/solo/hold=106": {
+      "action": 130,
+      "duration": 192,
+      "limited": false,
+      "shots": [
+        {
+          "box": 6,
+          "sprite": "tetrinos7",
+          "enemy": 0,
+          "start": 107,
+          "end": 181,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            124,
+            -40
+          ]
+        },
+        {
+          "box": 6,
+          "sprite": "tetrinos7",
+          "enemy": 0,
+          "start": 118,
+          "end": 192,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            124,
+            -40
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 117,
+          "draws": 111
+        }
+      },
+      "hashes": {
+        "motion": "0f1fb8a57d26d938df3292e7",
+        "collision": "c2b7d4469b52429ae7559b75",
+        "projectile": "3955732079db59ff8cfb0cdf",
+        "draw": "7ee5d9da1b08484a368c3ab2"
+      }
+    },
+    "2940069199/dspecial/solo/hold=107": {
+      "action": 150,
+      "duration": 187,
+      "limited": false,
+      "shots": [
+        {
+          "box": 7,
+          "sprite": "tetrinos6",
+          "enemy": 0,
+          "start": 127,
+          "end": 176,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            169.99999999999991,
+            -40
+          ]
+        },
+        {
+          "box": 7,
+          "sprite": "tetrinos6",
+          "enemy": 0,
+          "start": 138,
+          "end": 187,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            169.99999999999991,
+            -40
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 137,
+          "draws": 131
+        }
+      },
+      "hashes": {
+        "motion": "63c8861830299a8858a31cef",
+        "collision": "1f470c1332affb0b27e1c67c",
+        "projectile": "9a0f3f95c718c9c22908ef40",
+        "draw": "a2fb77390088e8cdfb0663ad"
+      }
+    },
+    "2940069199/dspecial/solo/hold=126": {
+      "action": 150,
+      "duration": 187,
+      "limited": false,
+      "shots": [
+        {
+          "box": 7,
+          "sprite": "tetrinos6",
+          "enemy": 0,
+          "start": 127,
+          "end": 176,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            169.99999999999991,
+            -40
+          ]
+        },
+        {
+          "box": 7,
+          "sprite": "tetrinos6",
+          "enemy": 0,
+          "start": 138,
+          "end": 187,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            169.99999999999991,
+            -40
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 137,
+          "draws": 131
+        }
+      },
+      "hashes": {
+        "motion": "63c8861830299a8858a31cef",
+        "collision": "1f470c1332affb0b27e1c67c",
+        "projectile": "9a0f3f95c718c9c22908ef40",
+        "draw": "a2fb77390088e8cdfb0663ad"
+      }
+    },
+    "2940069199/dspecial/solo/hold=127": {
+      "action": 148,
+      "duration": 148,
+      "limited": false,
+      "shots": [],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 145,
+          "draws": 139
+        }
+      },
+      "hashes": {
+        "motion": "590cc2faec530d7409d38322",
+        "collision": "912158ed3e9bec313104ec3b",
+        "projectile": "4f53cda18c2baa0c0354bb5f",
+        "draw": "dd97a9a9d12b8e7ed0d3d9ed"
+      }
+    },
+    "2940069199/dspecial/solo/hold=180": {
+      "action": 148,
+      "duration": 148,
+      "limited": false,
+      "shots": [],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 145,
+          "draws": 139
+        }
+      },
+      "hashes": {
+        "motion": "590cc2faec530d7409d38322",
+        "collision": "912158ed3e9bec313104ec3b",
+        "projectile": "4f53cda18c2baa0c0354bb5f",
+        "draw": "dd97a9a9d12b8e7ed0d3d9ed"
+      }
+    },
+    "2940069199/dspecial/solo/followUp=special": {
+      "action": 31,
+      "duration": 58,
+      "limited": false,
+      "shots": [
+        {
+          "box": 1,
+          "sprite": "tetrinos1",
+          "enemy": 0,
+          "start": 8,
+          "end": 47,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            352,
+            -40
+          ]
+        },
+        {
+          "box": 1,
+          "sprite": "tetrinos1",
+          "enemy": 0,
+          "start": 19,
+          "end": 58,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            352,
+            -40
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 18,
+          "draws": 12
+        }
+      },
+      "hashes": {
+        "motion": "b560ba358bddcf807ae4e492",
+        "collision": "c4bad55115779aa90dbe6c48",
+        "projectile": "34ad573f90c9593e6df77136",
+        "draw": "838d01430ce612bf2b92c274"
+      }
+    },
+    "2940069199/dspecial/solo/floor=false/hold=45": {
+      "action": 70,
+      "duration": 137,
+      "limited": false,
+      "shots": [
+        {
+          "box": 3,
+          "sprite": "tetrinos3",
+          "enemy": 0,
+          "start": 47,
+          "end": 126,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            146
+          ]
+        },
+        {
+          "box": 3,
+          "sprite": "tetrinos3",
+          "enemy": 0,
+          "start": 58,
+          "end": 137,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            148.99335488008722
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 57,
+          "draws": 51
+        }
+      },
+      "hashes": {
+        "motion": "d3f7b66c2b331b8148025e4f",
+        "collision": "c926eeb6088d8451e320e0d6",
+        "projectile": "a7aff79458b5da2fae32b2e3",
+        "draw": "a6e03de6b2751cbe90c43752"
+      }
+    },
+    "2940069199/dspecial/solo/strongCharge=60": {
+      "action": 50,
+      "duration": 117,
+      "limited": false,
+      "shots": [
+        {
+          "box": 2,
+          "sprite": "tetrinos2",
+          "enemy": 0,
+          "start": 27,
+          "end": 106,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            0
+          ]
+        },
+        {
+          "box": 2,
+          "sprite": "tetrinos2",
+          "enemy": 0,
+          "start": 38,
+          "end": 117,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            322,
+            0
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/tetrinos_all": {
+          "first": 7,
+          "last": 37,
+          "draws": 31
+        }
+      },
+      "hashes": {
+        "motion": "d7290e6038cfe7cf348b46dc",
+        "collision": "111bf49279505aa2c302eb9c",
+        "projectile": "22891aea0c13557145ef1928",
+        "draw": "78d9ead6ce5e42ad41face4d"
+      }
+    },
+    "3232004081/fspecial/dummy=90,0": {
+      "action": 111,
+      "duration": 111,
+      "limited": false,
+      "shots": [
+        {
+          "box": 2,
+          "sprite": "bullet",
+          "enemy": 0,
+          "start": 32,
+          "end": 46,
+          "contact": 32,
+          "framesAfterContact": 14,
+          "lastXY": [
+            330.8,
+            -40
+          ]
+        },
+        {
+          "box": 3,
+          "sprite": "bullet",
+          "enemy": 0,
+          "start": 57,
+          "end": 71,
+          "contact": 57,
+          "framesAfterContact": 14,
+          "lastXY": [
+            330.8,
+            -40
+          ]
+        },
+        {
+          "box": 4,
+          "sprite": "bullet",
+          "enemy": 0,
+          "start": 83,
+          "end": 97,
+          "contact": 83,
+          "framesAfterContact": 14,
+          "lastXY": [
+            414.8,
+            -40
+          ]
+        }
+      ],
+      "sprites": {
+        "draw/fspecial_back": {
+          "first": 1,
+          "last": 111,
+          "draws": 111
+        },
+        "draw/fspecial_front": {
+          "first": 1,
+          "last": 111,
+          "draws": 111
+        },
+        "fx/hfx_omni_fg": {
+          "first": 7,
+          "last": 72,
+          "draws": 80
+        },
+        "fx/hfx_omni_bg": {
+          "first": 7,
+          "last": 72,
+          "draws": 80
+        },
+        "fx/hfx_large_fg": {
+          "first": 83,
+          "last": 98,
+          "draws": 32
+        },
+        "fx/hfx_large_bg": {
+          "first": 83,
+          "last": 98,
+          "draws": 32
+        }
+      },
+      "hashes": {
+        "motion": "83b5e8dcf058d5390ed8eab0",
+        "collision": "0c7fe2281b7daeff85471c82",
+        "projectile": "a915ba03421cdba06492b01c",
+        "draw": "a9798a2b8c88eaf2de0f7214"
+      }
+    },
+    "3232004081/fspecial/dummy=175,0": {
+      "action": 111,
+      "duration": 111,
+      "limited": false,
+      "shots": [],
+      "sprites": {
+        "draw/fspecial_back": {
+          "first": 1,
+          "last": 111,
+          "draws": 111
+        },
+        "draw/fspecial_front": {
+          "first": 1,
+          "last": 111,
+          "draws": 111
+        }
+      },
+      "hashes": {
+        "motion": "83b5e8dcf058d5390ed8eab0",
+        "collision": "2d0144690320f881c8a7372f",
+        "projectile": "4f53cda18c2baa0c0354bb5f",
+        "draw": "b53f6c77adfd9b960cf558dc"
+      }
+    },
+    "3232004081/dspecial/dummy=110,-90": {
+      "action": 35,
+      "duration": 73,
+      "limited": false,
+      "shots": [
+        {
+          "box": 1,
+          "sprite": "dspec_proj",
+          "enemy": 0,
+          "start": 14,
+          "end": 58,
+          "contact": 23,
+          "framesAfterContact": 35,
+          "lastXY": [
+            239,
+            -289
+          ]
+        }
+      ],
+      "sprites": {
+        "fx/hfx_omni_fg": {
+          "first": 23,
+          "last": 73,
+          "draws": 32
+        },
+        "fx/hfx_omni_bg": {
+          "first": 23,
+          "last": 73,
+          "draws": 32
+        }
+      },
+      "hashes": {
+        "motion": "bd78110a47056e57b515b792",
+        "collision": "1766eb3884bb662e2ecf9c81",
+        "projectile": "5b05a0e9451c00798cd1ce78",
+        "draw": "ad5f422b372f4216699fd7d9"
+      }
+    },
+    "3232004081/dspecial/dummy=110,0": {
+      "action": 35,
+      "duration": 73,
+      "limited": false,
+      "shots": [
+        {
+          "box": 1,
+          "sprite": "dspec_proj",
+          "enemy": 0,
+          "start": 14,
+          "end": 58,
+          "contact": null,
+          "framesAfterContact": null,
+          "lastXY": [
+            239,
+            -289
+          ]
+        }
+      ],
+      "sprites": {
+        "fx/hfx_omni_fg": {
+          "first": 58,
+          "last": 73,
+          "draws": 16
+        },
+        "fx/hfx_omni_bg": {
+          "first": 58,
+          "last": 73,
+          "draws": 16
+        }
+      },
+      "hashes": {
+        "motion": "bd78110a47056e57b515b792",
+        "collision": "dd2bd98dda883e2e6f940d74",
+        "projectile": "5b05a0e9451c00798cd1ce78",
+        "draw": "3b2517952cba87e03105487d"
+      }
+    }
+  }
+}

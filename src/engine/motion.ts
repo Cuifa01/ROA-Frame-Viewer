@@ -1,7 +1,7 @@
 import type { AttackWindow, MoveData } from './types';
 
-export const DEFAULT_FLOOR_LEFT = -300;
-export const DEFAULT_FLOOR_RIGHT = 300;
+export const DEFAULT_FLOOR_LEFT = -400;
+export const DEFAULT_FLOOR_RIGHT = 400;
 
 type MotionStats = NonNullable<MoveData['movementStats']>;
 

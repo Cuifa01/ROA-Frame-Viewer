@@ -328,6 +328,11 @@ describe('Scale reference dummy dimensions & hitbox intersection', () => {
       dummyPose: 'idle',
       dummyX: 40,
       dummyY: 0,
+      showWall: false,
+      wallX: 90,
+      wallY: -150,
+      wallW: 48,
+      wallH: 120,
       paletteIndex: 0,
       rawMask: false,
       hoveredHitboxIndex: null,
@@ -459,6 +464,11 @@ describe('v1.2.0: Branch windows, Air sprite/hurtbox, and Dynamic hitbox preview
       dummyPose: 'idle',
       dummyX: 40,
       dummyY: 0,
+      showWall: false,
+      wallX: 90,
+      wallY: -150,
+      wallW: 48,
+      wallH: 120,
       paletteIndex: 0,
       rawMask: false,
       hoveredHitboxIndex: null,
@@ -650,5 +660,41 @@ describe('v1.3.0: Generic Multi-Form / Stand switcher & Script Alt-Sprites', () 
     expect(fs2!.hitboxes[0].projectile?.sprite?.key).toBe('pandy_fproj');
     expect(fs2!.hitboxes[1].dynamicOnly).toBe(false);
     expect(fs2!.maxDamage).toBe(5);
+  });
+
+  it('evaluates get_color_profile_slot_* in init.gml per palette before init_shader.gml', async () => {
+    const textFiles: Record<string, string> = {
+      'config.ini': `[general]\nname="FlameTest"\n`,
+      'scripts/colors.gml': `
+        set_color_profile_slot(0, 2, 255, 239, 124);
+        set_color_profile_slot_range(2, 1, 1, 1);
+        set_num_palettes(2);
+        // green
+        set_color_profile_slot(1, 2, 202, 255, 128);
+      `,
+      'scripts/init.gml': `
+        blue = false;
+        var col_num = get_player_color(player);
+        fire_col = [get_color_profile_slot_r(col_num, 2), get_color_profile_slot_g(col_num, 2), get_color_profile_slot_b(col_num, 2)];
+      `,
+      'scripts/init_shader.gml': `
+        if ("blue" not in self) exit;
+        set_character_color_slot(2, fire_col[0], fire_col[1], fire_col[2]);
+      `,
+    };
+    const src: ModFileSource = {
+      id: 'flame_palette_test',
+      sourceKind: 'folder',
+      canReload: false,
+      listPaths: () => Object.keys(textFiles),
+      readText: async (p) => textFiles[p] ?? null,
+      readBytes: async () => null,
+      readHeaderBytes: async () => null,
+    };
+
+    const mod = await parseRoAMod(src);
+    expect(mod.colorData).not.toBeNull();
+    expect(mod.colorData!.palettes[0].effectiveSlots[2]).toEqual({ r: 255, g: 239, b: 124 });
+    expect(mod.colorData!.palettes[1].effectiveSlots[2]).toEqual({ r: 202, g: 255, b: 128 });
   });
 });

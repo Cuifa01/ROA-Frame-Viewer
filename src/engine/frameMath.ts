@@ -16,6 +16,9 @@ export interface ProjectileInstanceState {
   animFrame: number;
   spriteAngle: number;
   facing: number;
+  scaleX?: number;
+  scaleY?: number;
+  alpha?: number;
   trail: Array<{ x: number; y: number }>;
 }
 
@@ -140,6 +143,7 @@ export function getActiveProjectiles(
       const next=shot.points[age+1]??p;
       results.push({hitbox:p.hitbox,age,x:p.x-(pos?.dx??0),y:p.y-(pos?.dy??0),
         vx:next.x-p.x,vy:next.y-p.y,animFrame:p.anim,spriteAngle:p.spriteAngle,facing:p.facing,
+        scaleX:p.scaleX,scaleY:p.scaleY,alpha:p.alpha,
         trail:shot.points.slice(0,age+1)});
     }
     return results;
