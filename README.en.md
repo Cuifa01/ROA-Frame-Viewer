@@ -20,7 +20,7 @@ An open-source, 100% client-side **Rivals of Aether (ROA) Workshop** character f
 - Your local mods are still parsed **100% locally in your browser** — nothing is ever uploaded.
 
 ### Option 2: Offline Single-File HTML (No Internet, No Node.js, No Server)
-1. Go to the [**Releases**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases) page and download the latest offline bundle **[`ROA-Frame-Viewer-v1.5.0.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.5.0.zip)** (containing `ROA-Frame-Viewer.html` and a quick-start `使用说明.txt`).
+1. Go to the [**Releases**](https://github.com/Cuifa01/ROA-Frame-Viewer/releases) page and download the latest offline bundle **[`ROA-Frame-Viewer-v1.5.1.zip`](https://github.com/Cuifa01/ROA-Frame-Viewer/releases/latest/download/ROA-Frame-Viewer-v1.5.1.zip)** (containing `ROA-Frame-Viewer.html` and a quick-start `使用说明.txt`).
 2. Unzip and **double-click `ROA-Frame-Viewer.html`** to open it directly in Edge, Chrome, or Firefox.
 3. Click **Open Folder** or drag & drop your local ROA character folder / `.zip` onto the window.
 

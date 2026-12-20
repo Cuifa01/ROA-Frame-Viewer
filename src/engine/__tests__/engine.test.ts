@@ -571,37 +571,27 @@ describe('v1.3.0: Generic Multi-Form / Stand switcher & Script Alt-Sprites', () 
 
     const mod = await parseRoAMod(src);
 
-    // Auto-detected 2 forms: default + is_stand
-    expect(mod.forms?.length).toBe(2);
-    const baseForm = mod.forms![0];
-    const standForm = mod.forms![1];
-    expect(baseForm.isDefault).toBe(true);
-    expect(standForm.label).toBe('is_stand');
-    expect(baseForm.stats.charHeight).toBe(68);
-    expect(standForm.stats.charHeight).toBe(84);
-    expect(standForm.stats.gravitySpeed).toBe(0);
+    // Multi-form / Stand switcher is disabled; default form moves are parsed cleanly.
+    expect(mod.forms).toBeUndefined();
+    expect(mod.stats.charHeight).toBe(68);
 
-    // Base vs Stand FStrong differ completely
-    const baseFs = baseForm.moves.find((m) => m.id === 'fstrong')!;
-    const standFs = standForm.moves.find((m) => m.id === 'fstrong')!;
+    const baseFs = mod.moves.find((m) => m.id === 'fstrong')!;
     expect(baseFs.sprite?.key).toBe('fstrong');
     expect(baseFs.maxDamage).toBe(8);
-    expect(standFs.sprite?.key).toBe('stand_fstrong');
-    expect(standFs.maxDamage).toBe(14);
-    expect(standFs.totalFrames).toBe(22);
 
-    // Dynamic script alt-sprite detected for fair (`fair_left`), commented `fair_dead` ignored!
-    const baseFair = baseForm.moves.find((m) => m.id === 'fair')!;
-    expect(baseFair.altSprites?.map((v) => v.sprite.key)).toEqual(['fair_left']);
+    // Dynamic script alt-sprite detected for fair (`fair_left`, plus unreached `stand_fair`), commented `fair_dead` ignored!
+    const baseFair = mod.moves.find((m) => m.id === 'fair')!;
+    expect(baseFair.altSprites?.map((v) => v.sprite.key)).toEqual(['fair_left', 'stand_fair']);
     const visuals = resolveActiveMoveVisuals(baseFair, {
       useAirSprite: false,
       activeAltSpriteId: 'script_fair_left',
     });
     expect(visuals.sprite?.key).toBe('fair_left');
 
-    // Stand sprites & script alt sprites are NOT dumped into unbound 'sprites' category
-    const unboundKeys = baseForm.moves.filter((m) => m.category === 'sprites').map((m) => m.nameKey);
-    expect(unboundKeys).toEqual(['fair_dead']);
+    // Commented `fair_dead` remains unbound; `fair_left` is bound as script alt sprite.
+    const unboundKeys = mod.moves.filter((m) => m.category === 'sprites').map((m) => m.nameKey);
+    expect(unboundKeys).toContain('fair_dead');
+    expect(unboundKeys).not.toContain('fair_left');
   });
 
   it('preserves hitbox/projectile-only summon/article attack files and resolves HG_PROJECTILE_COLLISION_SPRITE', async () => {
