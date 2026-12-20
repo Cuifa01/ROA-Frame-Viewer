@@ -1,4 +1,5 @@
 import { simulate, focusScene } from './engine/simulation';
+import { probeHoldOptions } from './engine/holdProbe';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CharacterLibraryModal,
@@ -13,6 +14,7 @@ import { PaletteBar } from './components/PaletteBar';
 import { StageCanvas } from './components/StageCanvas';
 import { TimelineBar } from './components/TimelineBar';
 import { getEffectiveTotalFrames } from './engine/frameMath';
+import { getDummyDimensions } from './engine/roaConstants';
 import { parseRoAMod, type ModFileSource } from './engine/modParser';
 import type { RoAMod } from './engine/types';
 import { I18nProvider, useI18n } from './i18n';
@@ -71,6 +73,11 @@ const DEFAULT_RENDER_OPTS: StageRenderOptions = {
   dummyPose: 'idle',
   dummyX: 56,
   dummyY: 0,
+  showWall: false,
+  wallX: 90,
+  wallY: -150,
+  wallW: 48,
+  wallH: 120,
   paletteIndex: 0,
   rawMask: false,
   hoveredHitboxIndex: null,
@@ -362,6 +369,9 @@ const ViewerWorkspace: React.FC = () => {
 
   const simulatedMove = useMemo(() => {
     if (!baseMove || !activeModView || renderOpts.staticOnly) return baseMove;
+    const dummyDim = renderOpts.showDummy
+      ? getDummyDimensions(renderOpts.dummyPreset, renderOpts.dummyPose)
+      : null;
     return simulate(activeModView, baseMove, {
       air: renderOpts.useAirSprite || renderOpts.activeAltSpriteId === 'air' ? true : undefined,
       movement: renderOpts.simMove,
@@ -371,9 +381,70 @@ const ViewerWorkspace: React.FC = () => {
       floor: renderOpts.floor,
       floorLeft: renderOpts.floorLeft,
       floorRight: renderOpts.floorRight,
+      dummy: dummyDim
+        ? {
+            x: renderOpts.flip ? -renderOpts.dummyX : renderOpts.dummyX,
+            y: renderOpts.dummyY,
+            w: dummyDim.w,
+            h: dummyDim.h,
+          }
+        : undefined,
+      wall: renderOpts.showWall
+        ? {
+            x: renderOpts.flip ? -renderOpts.wallX : renderOpts.wallX,
+            y: renderOpts.wallY,
+            w: renderOpts.wallW,
+            h: renderOpts.wallH,
+          }
+        : undefined,
     });
   }, [baseMove, activeModView, renderOpts.staticOnly, renderOpts.useAirSprite, renderOpts.activeAltSpriteId,
-      renderOpts.simMove, renderOpts.whiffMode, renderOpts.hold, renderOpts.strongCharge, renderOpts.floor, renderOpts.floorLeft, renderOpts.floorRight]);
+      renderOpts.simMove, renderOpts.whiffMode, renderOpts.hold, renderOpts.strongCharge,
+      renderOpts.floor, renderOpts.floorLeft, renderOpts.floorRight,
+      renderOpts.showDummy, renderOpts.dummyPreset, renderOpts.dummyPose, renderOpts.dummyX, renderOpts.dummyY,
+      renderOpts.showWall, renderOpts.wallX, renderOpts.wallY, renderOpts.wallW, renderOpts.wallH, renderOpts.flip]);
+
+  const holdProbe = useMemo(() => {
+    if (!baseMove || !activeModView || renderOpts.staticOnly) return null;
+    if (baseMove.chargeWindow !== null || !simulatedMove?.scene?.canHold) return null;
+    const dummyDim = renderOpts.showDummy
+      ? getDummyDimensions(renderOpts.dummyPreset, renderOpts.dummyPose)
+      : null;
+    try {
+      return probeHoldOptions(activeModView, baseMove, {
+        air: renderOpts.useAirSprite || renderOpts.activeAltSpriteId === 'air' ? true : undefined,
+        movement: renderOpts.simMove,
+        whiff: renderOpts.whiffMode,
+        floor: renderOpts.floor,
+        floorLeft: renderOpts.floorLeft,
+        floorRight: renderOpts.floorRight,
+        dummy: dummyDim
+          ? {
+              x: renderOpts.flip ? -renderOpts.dummyX : renderOpts.dummyX,
+              y: renderOpts.dummyY,
+              w: dummyDim.w,
+              h: dummyDim.h,
+            }
+          : undefined,
+        wall: renderOpts.showWall
+          ? {
+              x: renderOpts.flip ? -renderOpts.wallX : renderOpts.wallX,
+              y: renderOpts.wallY,
+              w: renderOpts.wallW,
+              h: renderOpts.wallH,
+            }
+          : undefined,
+      });
+    } catch (err) {
+      console.error('[holdProbe] failed:', err);
+      return null;
+    }
+  }, [baseMove, activeModView, renderOpts.staticOnly, simulatedMove?.scene?.canHold,
+      renderOpts.useAirSprite, renderOpts.activeAltSpriteId, renderOpts.simMove, renderOpts.whiffMode,
+      renderOpts.floor, renderOpts.floorLeft, renderOpts.floorRight,
+      renderOpts.showDummy, renderOpts.dummyPreset, renderOpts.dummyPose, renderOpts.dummyX, renderOpts.dummyY,
+      renderOpts.showWall, renderOpts.wallX, renderOpts.wallY, renderOpts.wallW, renderOpts.wallH, renderOpts.flip]);
+
   const activeMove = useMemo(() => simulatedMove ? focusScene(simulatedMove,renderOpts.focus) : null,
     [simulatedMove,renderOpts.focus]);
 
@@ -1176,6 +1247,7 @@ const ViewerWorkspace: React.FC = () => {
             move={activeMove}
             frame={frame}
             renderOpts={renderOpts}
+            holdProbe={holdProbe}
             onUpdateOpts={handleUpdateOpts}
             onResetView={() => handleUpdateOpts({ zoom: 2.5, panX: 0, panY: 56, floorLeft: undefined, floorRight: undefined })}
             onSelectHitbox={(hbIdx) => handleUpdateOpts({ selectedHitboxIndex: hbIdx })}

@@ -61,6 +61,11 @@ export interface StageRenderOptions {
   dummyPose: DummyPose;
   dummyX: number;
   dummyY: number;
+  showWall: boolean;
+  wallX: number;
+  wallY: number;
+  wallW: number;
+  wallH: number;
   paletteIndex: number;
   rawMask: boolean;
   hoveredHitboxIndex: number | null;
@@ -601,6 +606,85 @@ export function resolveVisualFloorBounds(
     : { left: simLeft, right: simRight, simLeft, simRight };
 }
 
+export function hitTestStageWall(
+  opts: Pick<StageRenderOptions, 'showWall' | 'wallX' | 'wallY' | 'wallW' | 'wallH' | 'zoom'>,
+  worldX: number,
+  worldY: number,
+): boolean {
+  if (!opts.showWall) return false;
+  const pad = 4 / Math.max(0.75, opts.zoom);
+  return (
+    worldX >= opts.wallX - opts.wallW / 2 - pad &&
+    worldX <= opts.wallX + opts.wallW / 2 + pad &&
+    worldY >= opts.wallY - opts.wallH / 2 - pad &&
+    worldY <= opts.wallY + opts.wallH / 2 + pad
+  );
+}
+
+function drawStageWall(
+  ctx: CanvasRenderingContext2D,
+  originX: number,
+  originY: number,
+  z: number,
+  opts: Pick<StageRenderOptions, 'wallX' | 'wallY' | 'wallW' | 'wallH' | 'flip'>,
+): void {
+  const left = opts.wallX - opts.wallW / 2;
+  const top = opts.wallY - opts.wallH / 2;
+  const w = opts.wallW;
+  const h = opts.wallH;
+
+  ctx.save();
+  ctx.translate(originX, originY);
+  ctx.scale(z, z);
+
+  // Solid block body
+  ctx.fillStyle = 'rgba(99, 102, 241, 0.22)';
+  ctx.fillRect(left, top, w, h);
+
+  // Subtle diagonal hatch inside wall block
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, top, w, h);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(129, 140, 248, 0.22)';
+  ctx.lineWidth = 1 / z;
+  const step = 12;
+  for (let d = -h; d <= w + h; d += step) {
+    ctx.beginPath();
+    ctx.moveTo(left + d, top);
+    ctx.lineTo(left + d - h, top + h);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Crisp wall outline
+  ctx.strokeStyle = '#818cf8';
+  ctx.lineWidth = 1.6 / z;
+  ctx.strokeRect(left, top, w, h);
+
+  // Unscaled label above wall
+  ctx.save();
+  ctx.translate(opts.wallX, top);
+  ctx.scale(1 / z, 1 / z);
+  ctx.font = '600 10px "JetBrains Mono", Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const simX = Math.round(opts.flip ? -opts.wallX : opts.wallX);
+  const label = `WALL · (${simX >= 0 ? '+' : ''}${simX}, ${Math.round(opts.wallY)})`;
+  const lw = Math.max(88, ctx.measureText(label).width + 12);
+  drawRoundedRectPath(ctx, -lw / 2, -19, lw, 15, 4);
+  ctx.fillStyle = 'rgba(9, 11, 16, 0.86)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(129, 140, 248, 0.65)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#c7d2fe';
+  ctx.fillText(label, 0, -11.5);
+  ctx.restore();
+
+  ctx.restore();
+}
+
 export function hitTestFloorPlatform(
   move: MoveData | null,
   opts: Pick<StageRenderOptions, 'floor' | 'floorLeft' | 'floorRight' | 'flip' | 'zoom'>,
@@ -882,6 +966,9 @@ export function renderStage(
     const bounds = resolveVisualFloorBounds(move, opts);
     drawStageFloor(ctx, originX, originY, z, bounds.left, bounds.right, bounds.simLeft, bounds.simRight);
   }
+  if (opts.showWall) {
+    drawStageWall(ctx, originX, originY, z, opts);
+  }
 
   if (!mod || !move) {
     if (opts.showDummy) {
@@ -928,6 +1015,13 @@ export function renderStage(
   const activeSprite = visuals.sprite;
   const activeSpriteOffset = visuals.spriteOffset;
   const frameLayers = move.scene?.layers[frame] ?? [];
+  const gmlColorToCss = (bgr: number) => {
+    const r = bgr & 0xff;
+    const g = (bgr >> 8) & 0xff;
+    const b = (bgr >> 16) & 0xff;
+    return `rgb(${r},${g},${b})`;
+  };
+
   const drawSceneLayer = (layer: (typeof frameLayers)[number]) => {
     const surface = surfaceCache.getSurfaceSync(
       layer.sprite,
@@ -946,19 +1040,114 @@ export function renderStage(
     ctx.translate(layer.x - sim.dx, layer.y - sim.dy);
     if (layer.angle) ctx.rotate((-layer.angle * Math.PI) / 180);
     if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
+    if (layer.additive) ctx.globalCompositeOperation = 'lighter';
     if (layer.alpha !== undefined && layer.alpha < 1) ctx.globalAlpha *= Math.max(0, layer.alpha);
-    drawSpriteFrame(
-      ctx,
-      surface,
-      layer.sprite,
-      layer.index,
-      layer.offset ?? [layer.sprite.frameW / 2, layer.sprite.frameH],
-      1,
-    );
+
+    const hasColorEffect = layer.fogColor !== undefined || (layer.tint !== undefined && layer.tint !== 0xffffff);
+    const fi = Math.max(0, Math.min(layer.sprite.frames - 1, layer.index));
+    const fw = surface.frameW;
+    const fh = surface.frameH;
+    const cols = Math.max(1, surface.cols);
+    const baseSx = (fi % cols) * fw;
+    const baseSy = Math.floor(fi / cols) * fh;
+
+    let srcX = baseSx, srcY = baseSy, srcW = fw, srcH = fh;
+    let dstX = -(layer.offset ?? [layer.sprite.frameW / 2, layer.sprite.frameH])[0];
+    let dstY = -(layer.offset ?? [layer.sprite.frameW / 2, layer.sprite.frameH])[1];
+    if (layer.crop) {
+      const cLeft = Math.max(0, Math.min(fw, layer.crop.left));
+      const cTop = Math.max(0, Math.min(fh, layer.crop.top));
+      srcX = baseSx + cLeft;
+      srcY = baseSy + cTop;
+      srcW = Math.max(0, Math.min(fw - cLeft, layer.crop.width));
+      srcH = Math.max(0, Math.min(fh - cTop, layer.crop.height));
+      dstX = 0;
+      dstY = 0;
+    }
+
+    if (srcW > 0 && srcH > 0) {
+      if (hasColorEffect && typeof document !== 'undefined') {
+        if (!flashScratchCanvas) {
+          flashScratchCanvas = document.createElement('canvas');
+          flashScratchCtx = flashScratchCanvas.getContext('2d');
+        }
+        if (flashScratchCtx) {
+          const sw = Math.ceil(srcW), sh = Math.ceil(srcH);
+          if (flashScratchCanvas.width < sw || flashScratchCanvas.height < sh) {
+            flashScratchCanvas.width = Math.max(flashScratchCanvas.width, sw);
+            flashScratchCanvas.height = Math.max(flashScratchCanvas.height, sh);
+          }
+          flashScratchCtx.save();
+          flashScratchCtx.globalCompositeOperation = 'source-over';
+          flashScratchCtx.clearRect(0, 0, sw, sh);
+          flashScratchCtx.imageSmoothingEnabled = false;
+          flashScratchCtx.drawImage(surface.canvas, srcX, srcY, srcW, srcH, 0, 0, srcW, srcH);
+          if (layer.fogColor !== undefined) {
+            flashScratchCtx.globalCompositeOperation = 'source-in';
+            flashScratchCtx.fillStyle = gmlColorToCss(layer.fogColor);
+            flashScratchCtx.fillRect(0, 0, sw, sh);
+          } else if (layer.tint !== undefined) {
+            flashScratchCtx.globalCompositeOperation = 'multiply';
+            flashScratchCtx.fillStyle = gmlColorToCss(layer.tint);
+            flashScratchCtx.fillRect(0, 0, sw, sh);
+            flashScratchCtx.globalCompositeOperation = 'destination-in';
+            flashScratchCtx.drawImage(surface.canvas, srcX, srcY, srcW, srcH, 0, 0, srcW, srcH);
+          }
+          flashScratchCtx.restore();
+          ctx.drawImage(flashScratchCanvas, 0, 0, srcW, srcH, dstX, dstY, srcW, srcH);
+        } else {
+          ctx.drawImage(surface.canvas, srcX, srcY, srcW, srcH, dstX, dstY, srcW, srcH);
+        }
+      } else {
+        ctx.drawImage(surface.canvas, srcX, srcY, srcW, srcH, dstX, dstY, srcW, srcH);
+      }
+    }
+    ctx.restore();
+  };
+
+  const framePrimitives = move.scene?.primitives?.[frame] ?? [];
+  const drawPrimitive = (p: (typeof framePrimitives)[number]) => {
+    ctx.save();
+    if (p.additive) ctx.globalCompositeOperation = 'lighter';
+    if (p.alpha < 1) ctx.globalAlpha *= Math.max(0, p.alpha);
+    const col = gmlColorToCss(p.color);
+    ctx.fillStyle = col;
+    ctx.strokeStyle = col;
+    if (p.kind === 'line') {
+      ctx.lineWidth = p.width;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(p.x1 - sim.dx, p.y1 - sim.dy);
+      ctx.lineTo(p.x2 - sim.dx, p.y2 - sim.dy);
+      ctx.stroke();
+    } else if (p.kind === 'circle') {
+      ctx.beginPath();
+      ctx.arc(p.x - sim.dx, p.y - sim.dy, p.r, 0, Math.PI * 2);
+      if (p.outline) { ctx.lineWidth = 1.5; ctx.stroke(); }
+      else ctx.fill();
+    } else if (p.kind === 'rect') {
+      const rx = Math.min(p.x1, p.x2) - sim.dx;
+      const ry = Math.min(p.y1, p.y2) - sim.dy;
+      const rw = Math.abs(p.x2 - p.x1);
+      const rh = Math.abs(p.y2 - p.y1);
+      if (p.outline) { ctx.lineWidth = 1.5; ctx.strokeRect(rx, ry, rw, rh); }
+      else ctx.fillRect(rx, ry, rw, rh);
+    } else if (p.kind === 'triangle') {
+      ctx.beginPath();
+      ctx.moveTo(p.x1 - sim.dx, p.y1 - sim.dy);
+      ctx.lineTo(p.x2 - sim.dx, p.y2 - sim.dy);
+      ctx.lineTo(p.x3 - sim.dx, p.y3 - sim.dy);
+      ctx.closePath();
+      if (p.outline) { ctx.lineWidth = 1.5; ctx.stroke(); }
+      else ctx.fill();
+    }
     ctx.restore();
   };
 
   if (opts.showSprite) {
+    for (const p of framePrimitives) {
+      if (p.behind) drawPrimitive(p);
+    }
     for (const layer of frameLayers) {
       if (layer.behind) drawSceneLayer(layer);
     }
@@ -997,6 +1186,9 @@ export function renderStage(
   if (opts.showSprite) {
     for (const layer of frameLayers) {
       if (!layer.behind) drawSceneLayer(layer);
+    }
+    for (const p of framePrimitives) {
+      if (!p.behind) drawPrimitive(p);
     }
   }
 
@@ -1100,7 +1292,10 @@ export function renderStage(
           // GML's positive angles turn counterclockwise. Rotate the artwork
           // around its configured origin independently of knockback and collision.
           if (proj.spriteAngle) ctx.rotate(-proj.spriteAngle * Math.PI / 180);
-          if (proj.facing < 0) ctx.scale(-1, 1);
+          const psx = (proj.scaleX ?? 1) * (proj.facing < 0 ? -1 : 1);
+          const psy = proj.scaleY ?? 1;
+          if (psx !== 1 || psy !== 1) ctx.scale(psx, psy);
+          if (proj.alpha !== undefined && proj.alpha < 1) ctx.globalAlpha *= Math.max(0, proj.alpha);
           drawSpriteFrame(ctx, pSurf, hb.projectile.sprite, proj.animFrame, pOff, 1);
           ctx.restore();
         }

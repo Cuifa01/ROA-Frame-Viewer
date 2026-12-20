@@ -56,6 +56,8 @@ export interface AttackWindow {
   customAirFriction: number | null;
   customGroundFriction: number | null;
   customGravity: number | null;
+  /** Custom user-defined AG_WINDOW_* grid indices (e.g. AG_WINDOW_LOOP_TIMES) set in attack scripts. */
+  customValues?: Record<number, number>;
   /** True when defined past AG_NUM_WINDOWS (e.g., grapple/grab/counter follow-up branch windows). */
   isBranch?: boolean;
 }
@@ -82,6 +84,8 @@ export interface ProjectileData {
 export interface HitboxData {
   /** Origin in a simulated secondary player's own attack grid. */
   sourcePlayer?: number;
+  /** Origin attack name when spawned via create_hitbox from another attack grid. */
+  sourceAttack?: string;
   sourceIndex?: number;
   index: number;
   name: string;
@@ -123,6 +127,13 @@ export interface HitboxData {
   techable: number;
   forceFlinch: number;
   ignoresProjectiles: boolean;
+  visualEffect?: number;
+  visualEffectSprite?: string;
+  visualEffectLength?: number;
+  visualEffectXOffset?: number;
+  visualEffectYOffset?: number;
+  /** Raw numeric grid values (including character-defined custom HG_* indexes). */
+  rawValues?: Record<number, number>;
   projectile: ProjectileData | null;
 }
 

@@ -16,7 +16,7 @@ import {
   MOVEMENT_SPRITES,
   STANDARD_MOVES,
 } from './roaConstants';
-import { parseColorsAndShader } from './colorsParser';
+import { parseColorsAndShader, parseRawColorSlots } from './colorsParser';
 import { DYNAMIC_SCRIPT_FILES, extractDynamicSnippets } from './dynamicScripts';
 import { computeActiveSpans } from './frameMath';
 import { computeAtlasGrid, readPngDimensions } from './pngSlicer';
@@ -450,6 +450,7 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
 
   const colorsText = await readTextCI('scripts/colors.gml');
   const initShaderText = await readTextCI('scripts/init_shader.gml');
+  const rawColorSlots = parseRawColorSlots(colorsText);
 
   const dynamicScriptsMap: Record<string, string> = {};
   for (const dynPath of DYNAMIC_SCRIPT_FILES) {
@@ -464,12 +465,12 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
 
   const scripts: Record<string, string> = { init: initText ?? '' };
   for (const [path, text] of Object.entries(dynamicScriptsMap)) scripts[path.slice(8, -4)] = text;
-  for (const extraDraw of ['pre_draw', 'post_draw'] as const) {
+  for (const extraDraw of ['pre_draw', 'post_draw', 'animation'] as const) {
     const txt = await readTextCI(`scripts/${extraDraw}.gml`);
     if (txt) scripts[extraDraw] = txt;
   }
   for (const path of lowerToExact.values()) {
-    const match = /^scripts\/(user_event\d+|article(?:\d+|_solid|_platform)_(?:init|update))\.gml$/i.exec(path);
+    const match = /^scripts\/(user_event\d+|article(?:\d+|_?solid|_?platform)_(?:init|update|pre_draw|post_draw))\.gml$/i.exec(path);
     if (match) scripts[match[1].toLowerCase()] = (await source.readText(path)) ?? '';
   }
   const parsedAttacks: Array<{ path: string; stem: string; raw: string; program: GmlProgram }> = [];
@@ -532,6 +533,12 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     vm.setBuiltin('sprite_get_yoffset', (a) => {
       const sp = lookupSpriteFromArg(a[0]);
       return sp ? (offsets[sp.key]?.[1] ?? 0) : 0;
+    });
+    vm.setBuiltin('hit_fx_create', (a) => {
+      const sp = lookupSpriteFromArg(a[0]);
+      if (!sp) return 0;
+      const len = Math.max(1, Math.round(toNum(a[1], sp.frames * 3)));
+      return { __roaRef: 'hit_fx', name: sp.key, id: len };
     });
 
     // Apply form/variant override BEFORE running init.gml & attacks
@@ -657,6 +664,17 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
     // 4. Execute scripts/init.gml
     vm.setVar('small_sprites', cfgSmallSprites ? 1 : 0);
     vm.setVar('player', 1);
+    vm.setBuiltin('get_player_color', () => 0);
+    if (rawColorSlots) {
+      const getSlotComp = (altIdx: number, shadeIdx: number, comp: 'r' | 'g' | 'b') => {
+        const p = rawColorSlots.get(altIdx) ?? rawColorSlots.get(0);
+        const rgb = p?.[shadeIdx] ?? rawColorSlots.get(0)?.[shadeIdx];
+        return rgb ? rgb[comp] : 0;
+      };
+      vm.setBuiltin('get_color_profile_slot_r', (a) => getSlotComp(Math.trunc(toNum(a[0])), Math.trunc(toNum(a[1])), 'r'));
+      vm.setBuiltin('get_color_profile_slot_g', (a) => getSlotComp(Math.trunc(toNum(a[0])), Math.trunc(toNum(a[1])), 'g'));
+      vm.setBuiltin('get_color_profile_slot_b', (a) => getSlotComp(Math.trunc(toNum(a[0])), Math.trunc(toNum(a[1])), 'b'));
+    }
 
     if (initProg && initText) {
       currentAttackFile = 'scripts/init.gml';
@@ -849,6 +867,18 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
         wm?.has(AG_CONSTANTS.AG_WINDOW_CUSTOM_GRAVITY)
           ? toNum(wm.get(AG_CONSTANTS.AG_WINDOW_CUSTOM_GRAVITY), 0)
           : null;
+      let customValues: Record<number, number> | undefined;
+      if (wm) {
+        for (const [k, raw] of wm.entries()) {
+          if (k > 20) {
+            const numVal = toNum(raw, NaN);
+            if (!Number.isNaN(numVal)) {
+              if (!customValues) customValues = {};
+              customValues[k] = numVal;
+            }
+          }
+        }
+      }
 
       windows.push({
         index: wi,
@@ -877,6 +907,7 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
         customAirFriction,
         customGroundFriction,
         customGravity,
+        ...(customValues ? { customValues } : {}),
         isBranch,
       });
 
@@ -1030,8 +1061,16 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
 
       const hx = getHbNum(HG_CONSTANTS.HG_HITBOX_X, 0);
       const hy = getHbNum(HG_CONSTANTS.HG_HITBOX_Y, 0);
-      const hw = Math.max(0, getHbNum(HG_CONSTANTS.HG_WIDTH, 0));
-      const hh = Math.max(0, getHbNum(HG_CONSTANTS.HG_HEIGHT, 0));
+      let hw = Math.max(0, getHbNum(HG_CONSTANTS.HG_WIDTH, 0));
+      let hh = Math.max(0, getHbNum(HG_CONSTANTS.HG_HEIGHT, 0));
+      if (hType === 2 && (hw <= 0 || hh <= 0)) {
+        const maskRef = extractSpriteRefName(getHb(HG_CONSTANTS.HG_PROJECTILE_MASK).value);
+        const maskSpr = maskRef && maskRef.kind === 'sprite' ? (sprites[maskRef.name.toLowerCase()] ?? null) : null;
+        if (maskSpr) {
+          if (hw <= 0) hw = maskSpr.frameW * drawScale;
+          if (hh <= 0) hh = maskSpr.frameH * drawScale;
+        }
+      }
       const shape = Math.trunc(getHbNum(HG_CONSTANTS.HG_SHAPE, 0));
       const damage = getHbNum(HG_CONSTANTS.HG_DAMAGE, 0);
       const angle = getHbNum(HG_CONSTANTS.HG_ANGLE, 361);
@@ -1051,6 +1090,15 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       const techable = Math.trunc(getHbNum(HG_CONSTANTS.HG_TECHABLE, 0));
       const forceFlinch = Math.trunc(getHbNum(HG_CONSTANTS.HG_FORCE_FLINCH, 0));
       const ignoresProjectiles = getHbNum(HG_CONSTANTS.HG_IGNORES_PROJECTILES, 0) > 0;
+      const vfxRaw = getHb(HG_CONSTANTS.HG_VISUAL_EFFECT).value;
+      const vfxRef = vfxRaw && typeof vfxRaw === 'object' && '__roaRef' in vfxRaw && (vfxRaw as { __roaRef?: string }).__roaRef === 'hit_fx'
+        ? (vfxRaw as { name: string; id?: number })
+        : null;
+      const visualEffect = vfxRef ? undefined : (typeof vfxRaw === 'number' && vfxRaw > 0 ? Math.trunc(vfxRaw) : undefined);
+      const visualEffectSprite = vfxRef ? vfxRef.name : undefined;
+      const visualEffectLength = vfxRef?.id;
+      const visualEffectXOffset = getHbNum(HG_CONSTANTS.HG_VISUAL_EFFECT_X_OFFSET, 0) || undefined;
+      const visualEffectYOffset = getHbNum(HG_CONSTANTS.HG_VISUAL_EFFECT_Y_OFFSET, 0) || undefined;
 
       const munoName = getHb(HG_CONSTANTS.HG_MUNO_HITBOX_NAME).value;
       const hbName = typeof munoName === 'string' && munoName.trim() ? munoName.trim() : `Hitbox #${hi}`;
@@ -1065,7 +1113,7 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
       const targetWin =
         (hWin && hWin > 0 ? winByIdx.get(hWin) : undefined) ??
         (isSyntheticHitboxOnly ? windows[0] : undefined);
-      const outsideNumHitboxes = bucket.numHitboxes !== null && bucket.numHitboxes > 0 && hi > bucket.numHitboxes;
+      const outsideNumHitboxes = bucket.numHitboxes !== null && hi > bucket.numHitboxes;
 
       if (targetWin && !outsideNumHitboxes) {
         startFrame = targetWin.startFrame + creation;
@@ -1102,10 +1150,8 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
           ref: { kind: 'sprite' | 'asset'; name: string } | null,
         ): SpriteAsset | null =>
           ref && ref.kind === 'sprite' ? (sprites[ref.name.toLowerCase()] ?? null) : null;
-        const projSprite =
-          resolveProjSprite(projSprRef) ??
-          resolveProjSprite(projCollRef) ??
-          resolveProjSprite(projMaskRef);
+        // Never render HG_PROJECTILE_MASK as artwork; it is a collision mask, not a visual sprite.
+        const projSprite = resolveProjSprite(projSprRef) ?? resolveProjSprite(projCollRef);
         let projOffset: [number, number] | null = null;
         if (projSprite) {
           projOffset = offsets[projSprite.key] ?? [projSprite.frameW / 2, projSprite.frameH / 2];
@@ -1128,6 +1174,12 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
           isTranscendent: getHbNum(HG_CONSTANTS.HG_PROJECTILE_IS_TRANSCENDENT, 0) > 0,
           doesNotReflect: getHbNum(HG_CONSTANTS.HG_PROJECTILE_DOES_NOT_REFLECT, 0) > 0,
         };
+      }
+
+      const rawValues: Record<number, number> = {};
+      for (const [k, v] of rawMap.entries()) {
+        if (typeof v === 'number' && Number.isFinite(v)) rawValues[k] = v;
+        else if (typeof v === 'boolean') rawValues[k] = v ? 1 : 0;
       }
 
       hitboxes.push({
@@ -1171,6 +1223,12 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
         techable,
         forceFlinch,
         ignoresProjectiles,
+        visualEffect,
+        visualEffectSprite,
+        visualEffectLength,
+        visualEffectXOffset,
+        visualEffectYOffset,
+        rawValues: Object.keys(rawValues).length ? rawValues : undefined,
         projectile,
       });
     }
@@ -1444,7 +1502,7 @@ export async function parseRoAMod(source: ModFileSource): Promise<RoAMod> {
 
   // Run Pass 0 (default form)
   const basePass = executePass(undefined);
-  const colorData = parseColorsAndShader(colorsText, initShaderText, basePass.vm.instanceVars);
+  const colorData = parseColorsAndShader(colorsText, initShaderText, basePass.vm.instanceVars, initText);
 
   // Detect generic character-wide multi-form / Stand / mode conditional branches
   const formTriggers = detectFormTriggers(parsedAttacks, basePass.vm);

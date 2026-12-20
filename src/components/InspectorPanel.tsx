@@ -74,8 +74,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       if(last && last.end===i-1) last.end=i;
       else spans.push({start:i,end:i});
     });
-    const shots=move.scene?.shots.filter(s=>s.hitbox.index===base.index)??[];
-    const current=shots.find(s=>s.points[frame-s.start])??shots[0];
+    const shots = base.type === 2 ? (move.scene?.shots.filter(s => s.hitbox.index === base.index) ?? []) : [];
+    const current = shots.find(s => s.points[frame - s.start]) ?? shots[0];
     const hb = current?.points[frame - current.start]?.hitbox ?? current?.hitbox ?? base;
     const isProj = hb.type === 2;
     const col = isProj ? PROJECTILE_COLOR : HITBOX_COLORS[(hb.index - 1) % HITBOX_COLORS.length];
@@ -115,6 +115,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <span className="hb-dot" style={{ backgroundColor: col.stroke }} />
             <strong>{hb.name}</strong>
             {hb.sourcePlayer && <span className="chip cyan">{locale==='zh'?'附属':'Extra'} P{hb.sourcePlayer} #{hb.sourceIndex}</span>}
+            {!hb.sourcePlayer && hb.sourceAttack && <span className="chip cyan">{hb.sourceAttack} #{hb.sourceIndex}</span>}
             {isProj && <span className="chip cyan">{t.hitboxTable.projectileTag}</span>}
             {hb.inheritedFrom !== null && (
               <span className="chip muted" title={`${t.hitboxTable.inheritedFrom} #${hb.inheritedFrom}`}>
