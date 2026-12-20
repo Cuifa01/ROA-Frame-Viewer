@@ -6,7 +6,7 @@ An open-source, 100% client-side **Rivals of Aether (ROA) Workshop** character f
 
 - **Zero backend, zero plugins, zero uploads** — runs entirely inside your local browser (Edge / Chrome / Firefox / Safari).
 - **Works with finished & WIP characters** — drop a single mod folder, a `.zip` archive, or your entire Steam Workshop `383980` folder to browse, search, favorite, and batch-import locally.
-- **No third-party character assets are hosted in this repository** — only the community open-source `ROA_Character_Template` is bundled as the default demo.
+- **No third-party character assets are hosted in this repository** — only the community template `Tester_the_Template_Man` (by Bar-Kun) is bundled as the default demo.
 
 ![ROA Frame Viewer English UI — Roland FStrong Palette 2](docs/screenshots/roland-main-en.png)
 *Example: Inspecting Workshop character **Roland** (`FStrong`, Alt Palette 2) showing Charge, Startup, Active, Recovery, and Whiff Lag (1.5×) phases, multi-shape hitboxes, knockback vectors, and `colors.gml` + `init_shader.gml` recoloring.*
@@ -104,6 +104,7 @@ npm run build:offline  # Build standalone double-click dist-offline/ROA-Frame-Vi
 | **Extra / Variants** | Throws (`AT_*THROW`) and custom/extra attacks (`AT_EXTRA_1..3`, custom IDs). |
 | **Movement** | Standard locomotion strips (`Idle`, `Walk`, `Dash`, `Jump`, `Parry`, `Roll`, `Air Dodge`, `Hurt`, etc.). |
 | **Unbound Sprites** | PNG strips in `sprites/` not yet referenced by any `.gml` script (great for previewing WIP art before coding). |
+| **Possibly Unused** | Optional slots (`_2`, `_AIR`, `_GROUND`, `AT_EXTRA_*`) with no detected script entry. Expand this group or search by filename to preview them. Static analysis can miss computed attack IDs. |
 | **Form / Variant Switcher** | Automatically appears below the character banner whenever a character's attack scripts branch on a shared flag/mode variable (`if (is_the_world)`, `get_synced_var(...) == ...`, `alt_cur == ...`, etc. — 100% generic AST detection), switching the full moveset, character stats, and Frame Table in place. |
 | **`F11`** (blue pill) | Startup frame — 1-indexed first frame an attack hitbox becomes active. |
 | **`29f`** (gray pill) | Total move duration in gameplay frames (at 60 FPS, on hit). |
@@ -187,6 +188,6 @@ npm run stress-test -- --dir "<SteamLibrary>/steamapps/workshop/content/383980" 
 ## Attribution & License
 
 - Created by **Nanami** ([@Cuifa01](https://github.com/Cuifa01))
-- `demo/ROA_Character_Template` is based on the community-maintained [Rivals Assistant Character Template](https://github.com/Rivals-Workshop-Community-Projects/rivals-character-template), bundled solely as a copyright-safe default demo.
+- `demo/Tester_the_Template_Man` is the community character template [Tester the Template Man](https://steamcommunity.com/sharedfiles/filedetails/?id=2859046287) by Bar-Kun (Steam Workshop ID `2859046287`), freely reusable for learning and development, bundled as the default demo.
 - Screenshots feature Workshop character **Roland** (by `roboshyguy`, Steam Workshop ID `3232004081`) solely for UI demonstration — no third-party character assets are included in this repository.
 - *Rivals of Aether* is a trademark of Aether Studios. This is an independent open-source community tool licensed under the [MIT License](LICENSE).
